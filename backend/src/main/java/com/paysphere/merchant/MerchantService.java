@@ -1,5 +1,6 @@
 package com.paysphere.merchant;
 
+import com.paysphere.merchant.MerchantStatus;
 import com.paysphere.audit.service.AuditService;
 import com.paysphere.common.exception.BusinessException;
 import com.paysphere.common.exception.ResourceNotFoundException;
@@ -75,7 +76,30 @@ public class MerchantService {
                 "Merchant admin created for merchant " + merchantId + ": " + email, "SYSTEM");
         return new MerchantAdminResponse(user.getId(), email, merchantId);
     }
+    /** Platform admin suspends a merchant. Doing it twice changes nothing and writes no second audit entry. */
+    @Transactional
+    public MerchantResponse suspendMerchant(UUID merchantId) {
+        return changeStatus(merchantId, MerchantStatus.SUSPENDED, "MERCHANT_SUSPENDED", "Merchant suspended: ");
+    }
 
+    /** Platform admin reactivates a merchant. Doing it twice changes nothing and writes no second audit entry. */
+    @Transactional
+    public MerchantResponse reactivateMerchant(UUID merchantId) {
+        return changeStatus(merchantId, MerchantStatus.ACTIVE, "MERCHANT_REACTIVATED", "Merchant reactivated: ");
+    }
+
+    private MerchantResponse changeStatus(UUID merchantId, MerchantStatus target, String action, String text) {
+        Merchant merchant = merchantRepository.findById(merchantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Merchant", merchantId));
+        if (merchant.getStatus() == target) {
+            return toResponse(merchant);   // nothing changes, so there is nothing to audit
+        }
+        merchant.setStatus(target);
+        merchantRepository.saveAndFlush(merchant);
+        // Same transaction as the change; the actor is the logged-in platform admin.
+        auditService.record(action, "Merchant", merchantId, text + merchant.getName(), "SYSTEM");
+        return toResponse(merchant);
+    }
     @Transactional(readOnly = true)
     public List<MerchantResponse> listMerchants() {
         return merchantRepository.findAllByOrderByCreatedAtDesc().stream()

@@ -63,6 +63,8 @@ class HttpSecurityIntegrationTest extends BaseIntegrationTest {
             "POST /api/v1/settlements/record",
             "POST /api/v1/risk-flags/" + ID + "/dismiss",
             "POST /api/v1/reconciliation/run",
+            "POST /api/v1/merchants/" + ID + "/suspend",
+            "POST /api/v1/merchants/" + ID + "/reactivate",
             "GET /api/v1/audit-logs",
             "GET /api/v1/audit-logs/entity/Payment/" + ID);
 
