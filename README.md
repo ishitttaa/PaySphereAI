@@ -9,7 +9,7 @@ This file serves two readers:
 2. **An AI assistant** that is taking over the work. Section 0 is written for you.
 
 Everything below is based on the actual code and on checks that were run, not on wishes.
-Where something was **not** verified, it says so. Last updated 28 November 2026. N9 (multi-tenancy) is partly done: merchants, merchant onboarding, and read isolation for orders, payments, refunds and dashboard figures are merged and tested; ledger scoping is in progress (unmerged); settlements, risk flags, audit and reconciliation are not yet scoped per merchant.
+Where something was **not** verified, it says so. Last updated 28 November 2026. N9 (multi-tenancy) is partly done: merchants, merchant onboarding, and read isolation for orders, payments, refunds, dashboard figures and ledger transactions are merged and tested; settlements, risk flags, audit and reconciliation are not yet scoped per merchant.
 
 ---
 
@@ -42,7 +42,7 @@ Where something was **not** verified, it says so. Last updated 28 November 2026.
 
 ### A good first message from you
 
-> "I've read the handover. Current state: the simulator-based flow works end to end, the API is locked with JWT roles, refunds are idempotent and self-healing (webhooks plus nightly reconciliation), the audit trail names the real actor, and `mvn test` should pass (check the current count). N3 (`payment.failed`) and N7c (gateway reconciliation) are done. N9 (multi-tenancy) is partly done: merchants, merchant onboarding, and fail-closed, cross-tenant-tested reads for orders, payments, refunds and the dashboard figures are merged, through one shared `MerchantScope`. Ledger scoping is in progress and not merged, and `GET /ledger/transactions` has a known invalid-JSON problem on `main` (see Known issues). Settlements, risk flags, audit and reconciliation are not scoped yet. Have you merged the last pull request, and is CI green on `main`?"
+> "I've read the handover. Current state: the simulator-based flow works end to end, the API is locked with JWT roles, refunds are idempotent and self-healing (webhooks plus nightly reconciliation), the audit trail names the real actor, and `mvn test` should pass (check the current count). N3 (`payment.failed`) and N7c (gateway reconciliation) are done. N9 (multi-tenancy) is partly done: merchants, merchant onboarding, and fail-closed, cross-tenant-tested reads for orders, payments, refunds, the dashboard figures and ledger transactions are merged, through one shared `MerchantScope`. Settlements, risk flags, audit and reconciliation are not scoped yet, and a merchant cannot start a refund. Have you merged the last pull request, and is CI green on `main`?"
 
 ---
 
@@ -108,8 +108,8 @@ Everything after the gateway (signature checks, amount checks, ledger, audit, ri
 | Refund reads scoped the same way; `POST /refunds` stays platform-admin only | Done (N9) | `MerchantRefundIsolationIntegrationTest` |
 | One shared fail-closed tenant rule (`MerchantScope`) | Done (N9) | `MerchantScopeTest` |
 | Merchant-scoped dashboard stats (platform-wide figures omitted for merchants) | Done (N9) | `MerchantDashboardIsolationIntegrationTest`, `DashboardStatsIntegrationTest` |
-| Ledger transaction reads scoped per merchant, plus a flat ledger response (the entity JSON loops) | **In progress**: unmerged, not verified | `MerchantLedgerIsolationIntegrationTest` |
-| Full tenant isolation (all merchant data) | **Not complete** | Orders, payments, refunds and dashboard figures are scoped; ledger is in progress (unmerged); settlements, risk flags, audit and reconciliation are not, and merchants cannot start refunds. Do not treat the system as safe for several merchants |
+| Ledger transaction reads scoped per merchant through the source's order (`SETTLEMENT` transactions and the chart of accounts stay staff-only); the endpoint returns a flat `LedgerTransactionResponse` and caps the page size at 100 | Done (N9, PR #36) | `MerchantLedgerIsolationIntegrationTest` |
+| Full tenant isolation (all merchant data) | **Not complete** | Orders, payments, refunds, dashboard figures and ledger transactions are scoped; settlements, risk flags, audit and reconciliation are not, and merchants cannot start refunds. Do not treat the system as safe for several merchants |
 | Hashed, revocable API keys (N9) | **Not implemented** | |
 | Redis | **Container only** | No Redis library or code exists |
 | Dashboard numbers | Fixed (N10) | Sums computed in the database; revenue is net of refunds |
@@ -212,7 +212,7 @@ Expected in the log: `PAYMENT SIMULATOR ACTIVE` (simulator mode), Flyway at the 
 mvn test
 ```
 
-Expected: `BUILD SUCCESS` with `Failures: 0, Errors: 0`. Latest local run (after N9 dashboard scoping): **237 tests**, 0 failures. If your count differs after adding tests, update this line.
+Expected: `BUILD SUCCESS` with `Failures: 0, Errors: 0`. Latest local run (after N9 ledger scoping): **243 tests**, 0 failures. If your count differs after adding tests, update this line.
 
 ---
 
@@ -253,15 +253,15 @@ Access is **deny by default**: any route not listed in `SecurityConfig` is close
 | `POST /orders` | public (storefront creates an order) |
 | `POST /payments/verify` | public (the HMAC signature is the protection) |
 | `POST /simulator/pay`, `/simulator/webhook`, `/simulator/refund-mode` | public, exist only when `PAYMENT_GATEWAY=simulator` |
-| `GET` orders, payments, refunds, `GET /dashboard/stats` | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` see all; `MERCHANT_ADMIN` sees only their own merchant's data (fail-closed, via `MerchantScope` in `OrderService`, `PaymentService`, `RefundService`, `DashboardController`) |
+| `GET` orders, payments, refunds, `GET /ledger/transactions`, `GET /dashboard/stats` | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` see all; `MERCHANT_ADMIN` sees only their own merchant's data (fail-closed, via `MerchantScope` in `OrderService`, `PaymentService`, `RefundService`, `LedgerService`, `DashboardController`) |
 | `POST /merchants`, `POST /merchants/{id}/admins` | `PLATFORM_ADMIN` only |
 | `GET /merchants` | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` |
-| `GET` ledger, settlements, risk-flags, other dashboard routes | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` |
+| `GET` ledger accounts, settlements, risk-flags, other dashboard routes | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` |
 | `POST /refunds`, `POST /settlements/record`, `POST /risk-flags/*/dismiss`, `POST /reconciliation/run` | `PLATFORM_ADMIN` only |
 | `GET /audit-logs/**` | `PLATFORM_ADMIN` only |
 | Swagger (`/swagger-ui.html`, `/api-docs/**`) | open in development, denied in production |
 
-Orders contain customer name, email and phone. Platform staff can read all orders, payments and refunds. A `MERCHANT_ADMIN` reads only their own merchant's orders, payments and refunds, and gets only their own figures from `/dashboard/stats`. This is fail-closed (a caller with no login, an unknown role, or no merchant sees nothing), is decided in one place (`MerchantScope`) and is proven by the `Merchant*IsolationIntegrationTest` classes, `MerchantScopeTest` and `OrderScopeFailClosedIntegrationTest`. A merchant asking for another merchant's payment or refund by id gets `404`, not `403`. Ledger, settlements, risk flags, audit logs and the other dashboard routes are still platform-staff only, so a merchant admin gets `403` there (ledger transactions are being opened to merchants on an unmerged branch; see Known issues).
+Orders contain customer name, email and phone. Platform staff can read all orders, payments, refunds and ledger transactions. A `MERCHANT_ADMIN` reads only their own merchant's orders, payments, refunds and ledger transactions, and gets only their own figures from `/dashboard/stats`. This is fail-closed (a caller with no login, an unknown role, or no merchant sees nothing), is decided in one place (`MerchantScope`) and is proven by the `Merchant*IsolationIntegrationTest` classes, `MerchantScopeTest` and `OrderScopeFailClosedIntegrationTest`. A merchant asking for another merchant's payment or refund by id gets `404`, not `403`. A merchant's ledger view is limited to transactions that come from their own payments and refunds; `SETTLEMENT` transactions have no merchant link and are never shown to merchants. The ledger accounts, settlements, risk flags, audit logs and the other dashboard routes are still platform-staff only, so a merchant admin gets `403` there.
 
 Status codes worth knowing: `400` invalid request (for example a refund without `Idempotency-Key`), `401` not logged in or bad token, `403` wrong role, `409` business rule (for example refund larger than the balance, or an order whose gateway call failed), `429` too many failed logins, `500` webhook processing failed (so the gateway retries).
 
@@ -434,12 +434,12 @@ These are the project's invariants. Check every change against them.
 
 ## 10. Testing and CI
 
-`mvn test` runs the whole suite (237 tests after N9 dashboard scoping):
+`mvn test` runs the whole suite (243 tests after N9 ledger scoping):
 
 | Kind | Classes |
 |---|---|
 | Unit (Mockito and plain) | `LedgerServiceTest`, `OrderServiceTest`, `OrderExpiryServiceTest`, `BusinessOrderTransitionTest`, `RiskServiceTest`, `RiskDismissTest`, `WebhookServiceTest`, `PaymentServiceTest`, `RefundServiceTest`, `SettlementServiceTest`, `JwtServiceTest`, `JwtAuthFilterTest`, `CurrentUserTest`, `AuthServiceTest`, `LoginAttemptLimiterTest`, `SimulatedGatewayTest`, `GatewayExceptionTest`, `AuditServiceTest`, `ReconciliationServiceTest`, `GatewayPaymentReconcilerTest`, `MerchantTokenTest`, `MerchantScopeTest` |
-| Integration (need Docker) | `HealthControllerIntegrationTest`, `UserRepositoryIntegrationTest`, `HttpSecurityIntegrationTest`, `ReconciliationIntegrationTest`, `AuditIdentityIntegrationTest`, `WebhookFailurePersistenceIntegrationTest`, `PaymentFailedWebhookIntegrationTest`, `MerchantSchemaIntegrationTest`, `MerchantOrderIntegrationTest`, `MerchantIsolationIntegrationTest`, `OrderScopeFailClosedIntegrationTest`, `MerchantOnboardingIntegrationTest`, `MerchantAdminOnboardingIntegrationTest`, `MerchantPaymentIsolationIntegrationTest`, `MerchantRefundIsolationIntegrationTest`, `MerchantDashboardIsolationIntegrationTest`, `DashboardStatsIntegrationTest` |
+| Integration (need Docker) | `HealthControllerIntegrationTest`, `UserRepositoryIntegrationTest`, `HttpSecurityIntegrationTest`, `ReconciliationIntegrationTest`, `AuditIdentityIntegrationTest`, `WebhookFailurePersistenceIntegrationTest`, `PaymentFailedWebhookIntegrationTest`, `MerchantSchemaIntegrationTest`, `MerchantOrderIntegrationTest`, `MerchantIsolationIntegrationTest`, `OrderScopeFailClosedIntegrationTest`, `MerchantOnboardingIntegrationTest`, `MerchantAdminOnboardingIntegrationTest`, `MerchantPaymentIsolationIntegrationTest`, `MerchantRefundIsolationIntegrationTest`, `MerchantDashboardIsolationIntegrationTest`, `DashboardStatsIntegrationTest`, `MerchantLedgerIsolationIntegrationTest` |
 
 **Testcontainers lesson:** `BaseIntegrationTest` starts **one** Postgres container for the whole run (static block, no `@Container`). With one container per class, Spring's cached context kept pointing at a stopped container and later test classes failed with "connection refused".
 
@@ -481,6 +481,7 @@ CI is `.github/workflows/backend-ci.yml` (`PaySphere Backend CI / Build, Test & 
 26. **N9 refund-read isolation:** refund by-id, by-payment and by-order reads are scoped the same way through the refund's order. `POST /refunds` stays `PLATFORM_ADMIN` only. Proven by `MerchantRefundIsolationIntegrationTest` (8 tests; 7 failed before the fix). Refund creation, webhooks and reconciliation keep using the unscoped lookups on purpose, because they run as the system or as platform admin.
 27. **N9 shared scope rule:** the three private copies of `merchantScope()` were replaced by `MerchantScope.current()` (`security/MerchantScope.java`). Empty means no restriction and is given only to `PLATFORM_*` roles; anyone else gets their own merchant, or an all-zero id that matches nothing. No behaviour change; `MerchantScopeTest` (8 tests). Services must call this and never write their own copy.
 28. **N9 dashboard scoping:** `GET /api/v1/dashboard/stats` is open to `MERCHANT_ADMIN` and returns only that merchant's orders, payments and refunds figures, summed in the database. The settlements, risk-flag, webhook and ledger counts have no merchant link, so they are left out of the JSON for merchants instead of shown as `0` (`@JsonInclude(NON_NULL)`); platform staff output is unchanged. Other dashboard routes stay staff-only. Proven by `MerchantDashboardIsolationIntegrationTest` (6 tests) and the existing `DashboardStatsIntegrationTest`.
+29. **N9 ledger scoping (PR #36):** `GET /api/v1/ledger/transactions` (and its `sourceType` filter) is open to `MERCHANT_ADMIN` and returns only transactions that come from that merchant's payments (`PAYMENT`) and refunds (`REFUND`, `ADJUSTMENT`), found through the order with a subquery, so no new column was needed and the append-only triggers are untouched. `GET /ledger/accounts` stays staff-only. The endpoint now returns a flat `LedgerTransactionResponse` (entries with account code and name; no idempotency key) built inside the service transaction, and the page size is capped at 100. This also fixed a bug that predated scoping: the endpoint used to return the JPA entities, which loop (transaction, entries, transaction), so the JSON was cut off whenever entries existed, even for platform staff. Proven by `MerchantLedgerIsolationIntegrationTest` (6 tests; 4 errored with invalid JSON before the response object existed).
 
 ---
 
@@ -496,8 +497,9 @@ CI is `.github/workflows/backend-ci.yml` (`PaySphere Backend CI / Build, Test & 
 - The login rate limiter and the simulator keep state in memory (lost on restart, not shared between servers).
 - Settlements are entered manually by an admin; tax is not modelled; settlement currency is hardcoded to INR.
 - Payment method details (card, bank, wallet, VPA) are mostly not stored.
-- **Multi-tenancy is incomplete:** orders, payments, refunds and the dashboard figures are merchant-scoped and cross-tenant tested, and merchants and merchant admins can be onboarded. Ledger transactions are in progress (not merged). Settlements, risk flags, audit logs and reconciliation are not scoped per merchant (merchant admins get `403` on them), and a merchant cannot start a refund. Do not treat the system as safe for several merchants until every data family is scoped and cross-tenant tested.
-- **`GET /api/v1/ledger/transactions` returns invalid JSON on `main` whenever a transaction has entries (found, not yet fixed on `main`).** The endpoint returns the JPA entities directly; `LedgerTransaction` lists its entries and each entry points back at the transaction, so the JSON never ends and is cut off. `MerchantLedgerIsolationIntegrationTest` hit this (4 errors, including the platform-staff case, which our scoping change does not touch). The fix is a flat `LedgerTransactionResponse` DTO built inside the service transaction, with a page-size cap; it is written but **not yet verified or merged** (branch `feature/n9-ledger-scoping`). Other endpoints that return entities directly have **not** been checked for the same problem (candidate for N16).
+- **Multi-tenancy is incomplete:** orders, payments, refunds, dashboard figures and ledger transactions are merchant-scoped and cross-tenant tested, and merchants and merchant admins can be onboarded. Settlements, risk flags, audit logs and reconciliation are not scoped per merchant (merchant admins get `403` on them), and a merchant cannot start a refund. Do not treat the system as safe for several merchants until every data family is scoped and cross-tenant tested.
+- **Other endpoints that return JPA entities directly have not been checked** for the looping-JSON problem the ledger endpoint had (candidate for N16). Entities that point at each other will cut the JSON off or fail.
+- **No test yet checks the shape of a ledger transaction's entries in the response** (balanced debit and credit, no `idempotencyKey`). A first attempt was removed because it read the first row of the list and did not find its own data; write a version that finds the transaction by id.
 - `SecurityConfig` has a redundant duplicate admin rule for refunds and risk-flag dismissal; access is unaffected.
 - Redis runs in Docker but nothing uses it.
 - `spring.jpa.open-in-view` is on (warning in the log).
@@ -512,7 +514,7 @@ Each item lists an acceptance test. Keep the steps small, one branch each.
 
 **N10. Dashboard numbers. (Done except pagination of list endpoints.)** SQL aggregate queries instead of `findAll()`; revenue net of refunds; pagination. Acceptance: with a known set of payments and refunds the dashboard figures equal the hand-computed ones (add an integration test).
 
-**N9. Multi-tenancy** (required by the original project proposal). **In progress.** Done: merchants table, merchant on products, orders and users, merchant id in the token, fail-closed read scoping for orders, payments, refunds and the dashboard (one shared `MerchantScope`) with cross-tenant tests, merchant onboarding (create merchant, create merchant admin). **In progress:** ledger transaction reads (branch `feature/n9-ledger-scoping`, not merged). **Still to do (security-critical, one table family per step, cross-tenant test first):** settlements, risk flags, audit and reconciliation scoping; merchant-initiated refunds and reconciliation; products managed per merchant; hashed, revocable API keys; merchant suspension handling at login.
+**N9. Multi-tenancy** (required by the original project proposal). **In progress.** Done: merchants table, merchant on products, orders and users, merchant id in the token, fail-closed read scoping for orders, payments, refunds, the dashboard and ledger transactions (one shared `MerchantScope`) with cross-tenant tests, merchant onboarding (create merchant, create merchant admin). **Still to do (security-critical, one table family per step, cross-tenant test first):** settlements, risk flags, audit and reconciliation scoping; merchant-initiated refunds and reconciliation; products managed per merchant; hashed, revocable API keys; merchant suspension handling at login.
 
 - [x] Merchants table
 - [x] Merchant on products and orders
@@ -523,7 +525,7 @@ Each item lists an acceptance test. Keep the steps small, one branch each.
 - [x] Refund reads (by id, by payment, by order) scoped the same way; creating refunds stays `PLATFORM_ADMIN` only (`MerchantRefundIsolationIntegrationTest`)
 - [x] One shared fail-closed rule, `MerchantScope.current()`, used by orders, payments, refunds and the dashboard (`MerchantScopeTest`)
 - [x] Dashboard stats (`GET /dashboard/stats`) scoped per merchant, sums computed in the database; platform-wide fields (settlements, risk flags, webhooks, ledger count) are left out for merchants (`MerchantDashboardIsolationIntegrationTest`)
-- [ ] **In progress, not merged or verified:** ledger transaction reads scoped per merchant. The merchant is found through the transaction's source (`PAYMENT` points at a payment, `REFUND` and `ADJUSTMENT` at a refund), so no new column is needed and the append-only triggers are untouched. `SETTLEMENT` transactions have no merchant link, so merchants never see them. Needs a flat response object first (see Known issues)
+- [x] Ledger transaction reads scoped per merchant through the source's order (no new column, append-only triggers untouched); `SETTLEMENT` transactions have no merchant link and are never shown to merchants; flat `LedgerTransactionResponse` replaces the looping entity (`MerchantLedgerIsolationIntegrationTest`)
 - [ ] Settlements (no merchant link: the system has one gateway account, so per-merchant settlements are a business-model decision), audit logs, risk flags, reconciliation. The ledger and audit tables block `UPDATE`, so never backfill by disabling the append-only triggers
 - [ ] Merchant-initiated refunds and reconciliation (merchant A must never refund or reconcile merchant B's data); money-moving, so its own careful step
 - [ ] Merchant-operator role
@@ -603,7 +605,7 @@ Do not call the project production-ready until every box is ticked.
 - [ ] HTTPS and security headers; Swagger closed; actuator limited
 - [ ] Reconciliation running and **alerting** (N12), including gateway payment comparison (N7c)
 - [ ] Backups tested; logs free of secrets and PII
-- [ ] Multi-tenant isolation tests passing for every data family (N9: orders, payments, refunds and dashboard done; ledger in progress; settlements, risk flags, audit and reconciliation pending)
+- [ ] Multi-tenant isolation tests passing for every data family (N9: orders, payments, refunds, dashboard and ledger transactions done; settlements, risk flags, audit and reconciliation pending)
 - [ ] Dependency and secret scanning in CI (a dedicated scanner, not only the simple grep)
 - [ ] Legal and compliance review (payments are regulated; this project alone is not a licensed payment system)
 
