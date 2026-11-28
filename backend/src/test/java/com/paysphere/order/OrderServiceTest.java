@@ -57,7 +57,7 @@ class OrderServiceTest {
                 .active(true)
                 .build();
 
-        when(productRepository.findByProductCodeAndActiveTrue("PAYSPHERE-BASIC"))
+        when(productRepository.findSellableByProductCode("PAYSPHERE-BASIC"))
                 .thenReturn(Optional.of(product));
         when(orderRepository.existsByOrderReference(any())).thenReturn(false);
         when(orderRepository.save(any(BusinessOrder.class))).thenAnswer(i -> {
@@ -81,14 +81,14 @@ class OrderServiceTest {
         assertThat(response.razorpayOrderId()).isEqualTo("order_rzp_123");
         assertThat(response.razorpayKeyId()).isEqualTo("rzp_test_key");
 
-        verify(productRepository).findByProductCodeAndActiveTrue("PAYSPHERE-BASIC");
+        verify(productRepository).findSellableByProductCode("PAYSPHERE-BASIC");
         verify(paymentGateway).createOrder(eq(99900L), eq("INR"), anyString(), anyString());
     }
 
     @Test
     @DisplayName("createOrder fails if product does not exist in DB")
     void testCreateOrderProductNotFound() {
-        when(productRepository.findByProductCodeAndActiveTrue("INVALID-CODE"))
+        when(productRepository.findSellableByProductCode("INVALID-CODE"))
                 .thenReturn(Optional.empty());
 
         CreateOrderRequest request = new CreateOrderRequest(
