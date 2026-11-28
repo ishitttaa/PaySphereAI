@@ -48,6 +48,6 @@ public class AdminBootstrap implements ApplicationRunner {
                 .build());
         jdbc.update("INSERT INTO user_role_assignments (user_id, role_id) "
                 + "SELECT ?, id FROM roles WHERE name = 'PLATFORM_ADMIN'", admin.getId());
-        log.info("Created initial platform admin: {}", email);
+        log.info("Created initial platform admin");
     }
 }

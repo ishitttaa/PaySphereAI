@@ -5,11 +5,11 @@ import com.paysphere.risk.entity.RiskFlag;
 import com.paysphere.risk.repository.RiskFlagRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.paysphere.refund.service.RefundReconciler ;
 import java.util.Map;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.ArrayList;
@@ -18,13 +18,13 @@ import java.util.ArrayList;
 @RequiredArgsConstructor
 public class ReconciliationService {
 
-    public static final Duration STALE_PENDING_REFUND_AFTER = Duration.ofMinutes(30);
-
     private final ReconciliationQueries queries;
     private final RiskFlagRepository riskFlagRepository;
     private final RefundReconciler refundReconciler;
     private final AuditService auditService;
     private final GatewayPaymentReconciler gatewayPaymentReconciler;
+    private final ReconciliationProperties properties;
+    private final ApplicationEventPublisher events;
 
     /**
      * Runs every check. Each problem becomes a risk flag the first time it is seen.
@@ -40,7 +40,7 @@ public class ReconciliationService {
         GatewayPaymentResult gatewayPayments = gatewayPaymentReconciler.reconcile(now);
         // 3. Only now check our own books, so repairs from steps 1 and 2 are not reported as problems.
         List<ReconciliationFinding> findings =
-                new ArrayList<>(queries.findAllProblems(now.minus(STALE_PENDING_REFUND_AFTER)));
+                new ArrayList<>(queries.findAllProblems(now.minus(properties.stalePendingRefundAfter())));
         findings.addAll(gatewayPayments.findings());
         // ... flag loop waisa ka waisa ...
         int newFlags = 0;
@@ -63,8 +63,10 @@ public class ReconciliationService {
                 findings.size() + " problem(s) found, " + newFlags + " new flag(s), pending refunds: "
                         + refundsSettled + ", gateway payments: " + gatewayPayments.outcomes(), actor);
         log.info("Reconciliation finished: {} problem(s), {} new flag(s)", findings.size(), newFlags);
-        return new ReconciliationReport(now, findings.size(), newFlags, refundsSettled,
+        ReconciliationReport report = new ReconciliationReport(now, findings.size(), newFlags, refundsSettled,
                 gatewayPayments.outcomes(), findings);
+        events.publishEvent(report);
+        return report;
     }
 
     private static String shorten(String text) {

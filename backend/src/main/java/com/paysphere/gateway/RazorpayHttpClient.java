@@ -36,11 +36,11 @@ class RazorpayHttpClient {
      * @param jsonBody        JSON request body
      * @param keyId           Razorpay key ID
      * @param keySecret       Razorpay key secret (NEVER logged)
-     * @param idempotencyKey  Unique key to prevent duplicate operations
+     * @param refundKey       Vendor idempotency key for refunds, or null for orders
      * @return Response body as String
      */
     static String post(String url, String jsonBody, String keyId,
-                        String keySecret, String idempotencyKey) throws IOException, InterruptedException {
+                        String keySecret, String refundKey) throws IOException, InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(READ_TIMEOUT_SECONDS))
@@ -48,8 +48,8 @@ class RazorpayHttpClient {
                 .header("Authorization", buildBasicAuth(keyId, keySecret))
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
 
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            builder.header("X-Idempotency-Key", idempotencyKey);
+        if (refundKey != null) {
+            builder.header("X-Refund-Idempotency", refundKey);
         }
 
         HttpResponse<String> response = HTTP_CLIENT.send(
@@ -58,7 +58,7 @@ class RazorpayHttpClient {
         );
 
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw GatewayException.fromHttpStatus(response.statusCode(), response.body());
+            throw GatewayException.fromHttpStatus(response.statusCode(), null);
         }
 
         return response.body();
@@ -79,7 +79,7 @@ class RazorpayHttpClient {
                 request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw GatewayException.fromHttpStatus(response.statusCode(), response.body());
+            throw GatewayException.fromHttpStatus(response.statusCode(), null);
         }
 
         return response.body();

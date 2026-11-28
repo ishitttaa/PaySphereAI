@@ -1,0 +1,30 @@
+groups:
+  - name: paysphere
+    rules:
+      - alert: PaySphereFailedWebhooks
+        expr: paysphere_webhooks_failed > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: PaySphere has webhook events awaiting a successful retry
+      - alert: PaySphereStaleRefunds
+        expr: paysphere_refunds_stale_pending > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: PaySphere has refunds pending beyond its configured threshold
+      - alert: PaySphereReconciliationFindings
+        expr: increase(paysphere_reconciliation_findings_total[30m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: A reconciliation run found discrepancies
+      - alert: PaySphereLedgerImbalance
+        expr: paysphere_ledger_imbalanced > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: PaySphere has ledger transactions with unequal debits and credits

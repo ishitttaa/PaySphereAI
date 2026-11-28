@@ -13,6 +13,8 @@
 spring:
   application:
     name: paysphere-backend
+  main:
+    banner-mode: "off"
 
   # ── Database (PostgreSQL) ──────────────────────────────────────
   datasource:
@@ -31,6 +33,7 @@ spring:
 
   # ── JPA / Hibernate ───────────────────────────────────────────
   jpa:
+    open-in-view: false
     hibernate:
       # IMPORTANT: "validate" — Hibernate checks the schema matches entities
       # but does NOT create or modify tables. Flyway owns the schema.
@@ -62,6 +65,7 @@ spring:
 # ── Server ────────────────────────────────────────────────────────
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: none
   error:
     # SECURITY: Never include stack trace in API error responses
     include-stacktrace: never
@@ -73,12 +77,10 @@ management:
   endpoints:
     web:
       exposure:
-        # Only expose health and info actuator endpoints publicly.
-        # In production, restrict /actuator to internal network only.
-        include: health,info
+        include: health,metrics,prometheus
   endpoint:
     health:
-      show-details: when-authorized  # Full details only for authenticated users
+      show-details: never
 
 # ── Application Info (used by HealthController) ───────────────────
 info:
@@ -91,15 +93,10 @@ info:
 logging:
   level:
     root: INFO
-    com.paysphere: DEBUG          # Our code at DEBUG level during development
+    com.paysphere: INFO
     org.springframework.security: INFO
     org.flywaydb: INFO
-    # NEVER set org.hibernate.SQL to DEBUG in production (logs all queries)
-    # org.hibernate.SQL: DEBUG   ← uncomment only for debugging
-  pattern:
-    # Include timestamp, level, thread, logger, and message
-    # Correlation ID will be added to MDC in a later milestone
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
 
 # ── SpringDoc / Swagger UI ────────────────────────────────────────
 springdoc:
@@ -126,3 +123,11 @@ security:
 
 payment:
   gateway: ${PAYMENT_GATEWAY:razorpay}
+
+app:
+  reconciliation:
+    stale-pending-refund-after: ${RECONCILIATION_STALE_PENDING_REFUND_AFTER:30m}
+    order-lookback: ${RECONCILIATION_ORDER_LOOKBACK:48h}
+    payment-lookback: ${RECONCILIATION_PAYMENT_LOOKBACK:24h}
+    payment-grace: ${RECONCILIATION_PAYMENT_GRACE:10m}
+    max-per-run: ${RECONCILIATION_MAX_PER_RUN:200}

@@ -58,6 +58,14 @@ class MerchantScopeTest {
     }
 
     @Test
+    void aMerchantOperatorIsLimitedToItsOwnMerchant() {
+        UUID merchant = UUID.randomUUID();
+        login(merchant, "ROLE_MERCHANT_OPERATOR");
+
+        assertThat(MerchantScope.current()).contains(merchant);
+    }
+
+    @Test
     void anUnknownRoleIsNeverUnrestricted() {
         login(null, "ROLE_SOMETHING_ELSE");
 

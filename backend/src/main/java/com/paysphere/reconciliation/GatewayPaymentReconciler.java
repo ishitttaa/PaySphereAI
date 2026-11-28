@@ -11,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,16 +31,11 @@ import java.util.TreeMap;
 @RequiredArgsConstructor
 public class GatewayPaymentReconciler {
 
-    public static final Duration ORDER_LOOKBACK = Duration.ofHours(48);
-    public static final Duration PAYMENT_LOOKBACK = Duration.ofHours(24);
-    /** Payments younger than this may still be completing normally (the customer's verify call). */
-    public static final Duration GRACE = Duration.ofMinutes(10);
-    public static final int MAX_PER_RUN = 200;
-
     private final ReconciliationQueries queries;
     private final PaymentGateway paymentGateway;
     private final PaymentService paymentService;
     private final PaymentRepository paymentRepository;
+    private final ReconciliationProperties properties;
 
     public GatewayPaymentResult reconcile(Instant now) {
         Map<String, Integer> outcomes = new TreeMap<>();
@@ -56,7 +50,8 @@ public class GatewayPaymentReconciler {
 
     private void recordMissedPayments(Instant now, Map<String, Integer> outcomes,
                                       List<ReconciliationFinding> findings) {
-        for (UnpaidOrder order : queries.findRecentOrdersWithoutPayment(now.minus(ORDER_LOOKBACK), MAX_PER_RUN)) {
+        for (UnpaidOrder order : queries.findRecentOrdersWithoutPayment(
+                now.minus(properties.orderLookback()), properties.maxPerRun())) {
             List<Map<String, Object>> gatewayPayments;
             try {
                 gatewayPayments = paymentGateway.fetchPaymentsForOrder(order.razorpayOrderId());
@@ -100,7 +95,8 @@ public class GatewayPaymentReconciler {
 
     private void compareRecordedPayments(Instant now, Map<String, Integer> outcomes,
                                          List<ReconciliationFinding> findings) {
-        for (RecentPayment ours : queries.findRecentCapturedPayments(now.minus(PAYMENT_LOOKBACK), MAX_PER_RUN)) {
+        for (RecentPayment ours : queries.findRecentCapturedPayments(
+                now.minus(properties.paymentLookback()), properties.maxPerRun())) {
             Map<String, Object> gateway;
             try {
                 gateway = paymentGateway.fetchPayment(ours.razorpayPaymentId());
@@ -132,9 +128,9 @@ public class GatewayPaymentReconciler {
         return null;
     }
 
-    private static boolean oldEnough(Map<String, Object> gatewayPayment, Instant now) {
+    private boolean oldEnough(Map<String, Object> gatewayPayment, Instant now) {
         return gatewayPayment.get("created_at") instanceof Number created
-                && Instant.ofEpochSecond(created.longValue()).isBefore(now.minus(GRACE));
+                && Instant.ofEpochSecond(created.longValue()).isBefore(now.minus(properties.paymentGrace()));
     }
 
     private static long refundedAtGateway(Map<String, Object> gatewayPayment) {

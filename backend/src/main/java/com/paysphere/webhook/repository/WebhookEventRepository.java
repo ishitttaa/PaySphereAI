@@ -17,4 +17,6 @@ public interface WebhookEventRepository extends JpaRepository<WebhookEvent, UUID
     Optional<WebhookEvent> findByRazorpayEventId(String razorpayEventId);
 
     List<WebhookEvent> findByStatusOrderByReceivedAtAsc(WebhookStatus status);
+
+    long countByStatus(WebhookStatus status);
 }

@@ -9,7 +9,7 @@ This file serves two readers:
 2. **An AI assistant** that is taking over the work. Section 0 is written for you.
 
 Everything below is based on the actual code and on checks that were run, not on wishes.
-Where something was **not** verified, it says so. Last updated 28 November 2026. N9 (multi-tenancy) is partly done: merchant onboarding and read isolation for orders, payments, refunds, dashboard figures and ledger transactions are merged and tested. Merchant suspension now blocks login and new orders; platform-admin suspend/reactivate endpoints are merged in PR #40 (`de67ab3`); the full local test suite passed 261 tests. Settlements, risk flags, audit logs and reconciliation remain staff-only, not merchant-scoped.
+Last updated 29 November 2026. Phase A passed 290 tests. Merchant operators and API keys have scoped access, suspension takes effect on the next request, and the public catalog filters inactive merchants. Merchant refunds and merchant product management remain open.
 
 ---
 
@@ -19,7 +19,7 @@ Where something was **not** verified, it says so. Last updated 28 November 2026.
 
 ### Who you are helping
 
-- A student building PaySphere as a college project, working **backend only**. A friend builds the frontend.
+- PaySphere is a college project maintained from a Windows PowerShell and VS Code workspace.
 - Comfortable following exact steps, but **new to Spring, payments and security**. Explain *why*, not just *what*.
 - Works on **Windows with PowerShell** and **VS Code**. Often writes in Hinglish (Hindi + English); reply in the language they use.
 - Wants to be guided **one small step at a time**, with commands they can paste.
@@ -28,7 +28,7 @@ Where something was **not** verified, it says so. Last updated 28 November 2026.
 
 1. **One step at a time.** Give the edit, the command to run, and what a correct result looks like. Wait for their result before the next step.
 2. **Never guess file contents.** If you have not seen a file, ask for it or ask for a `Select-String` result. Many earlier mistakes came from assuming.
-3. **Say what you did not verify.** You cannot compile their code. Tell them to run `mvn test` and paste the `[ERROR]` lines (file name and line number included).
+3. **Verify with actual commands.** Run the local suites, record counts and name unverified gateway or deployment behavior.
 4. **Tell them exactly which folder to work in** (section 3). Edits made in the wrong copy of the project, and commands run from the wrong folder, caused hours of confusion.
 5. **Remind them to save (Ctrl+S).** Many "it didn't work" reports were unsaved edits.
 6. **Before every commit:** `git diff --stat`. Any file they did not touch means another tool or formatter changed it. Look at it before committing.
@@ -42,7 +42,7 @@ Where something was **not** verified, it says so. Last updated 28 November 2026.
 
 ### A good first message from you
 
-> "I've read the handover. Current state: the simulator-based flow works end to end, the API is locked with JWT roles, refunds are idempotent and self-healing (webhooks plus nightly reconciliation), the audit trail names the real actor, and the latest local `mvn test` run passed 261 tests. N3 (`payment.failed`) and N7c (gateway reconciliation) are done. N9 (multi-tenancy) is partly done: merchant onboarding and fail-closed, cross-tenant-tested reads for orders, payments, refunds, dashboard figures and ledger transactions are merged through one shared `MerchantScope`. Suspended merchants' users cannot log in and their products cannot receive new orders. Platform-admin suspend/reactivate endpoints are merged in PR #40 (`de67ab3`); the full local test suite passed 261 tests. Prior-issued tokens remain valid until expiry (up to 15 minutes). Settlements, risk flags, audit logs and reconciliation remain staff-only; merchants cannot start refunds. Check the current branch and CI/PR state before assuming this work is on `main`."
+> "Check the branch, test output and route table before relying on the handover. The simulator exercises checkout, ledger entries, refunds and reconciliation without moving real money."
 
 ---
 
@@ -98,8 +98,8 @@ Everything after the gateway (signature checks, amount checks, ledger, audit, ri
 | Nightly reconciliation of payments, refunds and the ledger | Done (N7a) | `ReconciliationServiceTest`, `ReconciliationIntegrationTest` |
 | Stuck `PENDING` refunds settled by asking the gateway | Done (N7b) | `RefundServiceTest`, `ReconciliationIntegrationTest`, simulator failure modes |
 | Comparing gateway payments with ours; finding paid-but-unrecorded payments | **Done (N7c)** | Last 48 hours of orders, last 24 hours of payments, up to 200 per run |
-| CI (GitHub Actions) | Green | Build, full test suite, and a leak scan of text files |
-| Frontend | **Not production-safe** (friend's work) | See section 14 |
+| CI | Backend and frontend workflows configured | Local test results and scan status are in the [test report](docs/test-report.md) |
+| Frontend | Uses the real API and simulator | Strict TypeScript build, 16 Vitest checks and browser simulator verification |
 | Merchants table; merchant on products and orders (N9) | Merged | `MerchantSchemaIntegrationTest`, `MerchantOrderIntegrationTest` |
 | Optional merchant on users; merchant id in the login token (N9) | Merged | `MerchantTokenTest` |
 | Order reads scoped to the authenticated merchant; fail-closed (only `PLATFORM_*` roles are unrestricted) | Done (N9) | `MerchantIsolationIntegrationTest`, `OrderScopeFailClosedIntegrationTest` |
@@ -109,13 +109,14 @@ Everything after the gateway (signature checks, amount checks, ledger, audit, ri
 | One shared fail-closed tenant rule (`MerchantScope`) | Done (N9) | `MerchantScopeTest` |
 | Merchant-scoped dashboard stats (platform-wide figures omitted for merchants) | Done (N9) | `MerchantDashboardIsolationIntegrationTest`, `DashboardStatsIntegrationTest` |
 | Ledger transaction reads scoped per merchant through the source's order (`SETTLEMENT` transactions and the chart of accounts stay staff-only); the endpoint returns a flat `LedgerTransactionResponse` and caps the page size at 100 | Done (N9, PR #36) | `MerchantLedgerIsolationIntegrationTest` |
-| Suspended merchant's users cannot log in; same generic error as a wrong password. Previously issued tokens remain valid until expiry (up to 15 minutes) | Done (N9) | `MerchantSuspensionLoginIntegrationTest`, `AuthServiceTest` |
-| A suspended merchant's products cannot receive new orders; existing orders and their payment flows are unchanged | Done (N9) | `SuspendedMerchantOrderIntegrationTest`, `OrderServiceTest` |
+| Suspension blocks login, existing JWTs and API keys | Done (N9) | Merchant suspension and API-key integration tests |
+| Public catalog and checkout require active products and merchants | Done (N9) | `SuspendedMerchantOrderIntegrationTest`, `OrderServiceTest` |
 | Platform-admin `POST /merchants/{id}/suspend` and `/reactivate`; idempotent status changes with audit entries | Merged (PR #40, commit `de67ab3`) | `MerchantSuspendEndpointIntegrationTest` (6 tests) |
 | Settlements, audit logs, risk flags and reconciliation | **Staff-only by design**; merchant access is not implemented | Security integration tests; see N9 decision below |
 | Full tenant isolation (all merchant data) | **Not complete** | Merchant-facing reads listed above are scoped; merchants cannot start refunds, and products are not managed per merchant. Settlements, risk flags, audit logs and reconciliation remain staff-only. Do not treat the system as safe for several merchants |
-| Hashed, revocable API keys (N9) | **Not implemented** | |
-| Redis | **Container only** | No Redis library or code exists |
+| Merchant operator and revocable API keys | Done (N9) | Role and key isolation integration tests |
+| Redis | Removed from Compose | PostgreSQL enforces idempotency. Rate limits remain in memory |
+| Rate limits, trusted proxies, security headers and metrics | Implemented | HTTP security and production headers integration tests |
 | Dashboard numbers | Fixed (N10) | Sums computed in the database; revenue is net of refunds |
 | Real Razorpay mode | **Never run** | No account |
 
@@ -125,10 +126,10 @@ Everything after the gateway (signature checks, amount checks, ledger, audit, ri
 
 ### 3.1 Where to work
 
-The repository is in the Desktop **`Java Project`** folder. Open **that** folder in VS Code. Read the prompt before running a command: it should end in `...\Java Project>` (repo root) or `...\Java Project\backend>`. `git status` printing `not a git repository` means you are in the wrong place.
+Open the checkout containing `backend`, `frontend` and `infrastructure`. Run `git rev-parse --show-toplevel` to confirm the repository root.
 
 ```
-Java Project/                     (git root)
+PaySphereAI/                      (git root)
 ├── backend/                      Spring Boot app (Maven)
 │   ├── pom.xml
 │   └── src/
@@ -151,12 +152,12 @@ Java Project/                     (git root)
 │       │   ├── settlement/       Settlement, SettlementService
 │       │   ├── user/             User, UserRepository
 │       │   └── webhook/          WebhookEvent, WebhookService, controller
-│       ├── main/resources/       application.yml, db/migration/V1..V10
+│   │   └── main/resources/       application.yml and Flyway migrations V1–V13
 │       └── test/java/            unit tests + Testcontainers integration tests
-├── frontend/                     React + Vite + TypeScript (friend maintains)
-├── infrastructure/               docker-compose.yml (Postgres, Redis)
+├── frontend/                     React, Vite and TypeScript
+├── infrastructure/               Compose profiles and sample alert rules
 ├── scripts/load-env.ps1          loads .env into the current terminal and reports which variables are set
-├── .github/workflows/            CI (backend-ci.yml)
+├── .github/workflows/            backend and frontend CI
 ├── .env                          LOCAL secrets, gitignored (never commit)
 └── .env.example                  names of variables, no values
 ```
@@ -168,14 +169,14 @@ Java Project/                     (git root)
 - Open the pull request with **base `main`, compare `feature/<topic>`**. The reverse direction produces a pull request with zero files changed; close it and redo it.
 - **Merge only when CI is green** (all three steps: build and tests, test-report upload, leak scan). GitHub shows a green Merge button even when checks failed.
 - Do not merge a pull request early: an early merge once left most commits out of `main`.
-- The workflow file triggers on `backend/**` **and** on `.github/workflows/backend-ci.yml`, so a pull request that only touches the workflow still runs CI. YAML indentation errors make GitHub ignore the file silently ("no checks for this commit").
+- Each workflow includes its own YAML path in its triggers. Review both jobs on a change that spans the backend and frontend.
 - A VS Code extension (GitHub Copilot "app modernization / Java upgrade") once created an `appmod/java-upgrade-java25-...` branch and committed a project fix there. **Do not accept Java 25 upgrades** (the project is on Java 21) and disable that extension.
 
 ---
 
 ## 4. Running locally (Windows PowerShell)
 
-**Prerequisites:** JDK 21, Docker Desktop, Maven 3.9.x (installed on the owner's machine under `C:\tools\apache-maven-3.9.9`), Node 18+ for the frontend.
+**Prerequisites.** JDK 21, Docker Desktop, Maven 3.9.x and Node 22.12+ or 24 LTS for the frontend.
 
 The Maven wrapper (`mvnw.cmd`) in the repo is **broken** (hardcoded JDK path, missing wrapper jar). Use the installed `mvn`. The PATH entry was added permanently; if `mvn` is not recognised, restart VS Code completely or run, for the current terminal:
 
@@ -187,7 +188,7 @@ $env:Path += ";C:\tools\apache-maven-3.9.9\bin"
 
 ```powershell
 cd <repo>\infrastructure
-docker compose up -d postgres redis
+docker compose up -d postgres
 ```
 
 **2. Load `.env` into the terminal.** Spring does not read `.env` by itself, and variables from another terminal do not exist in a new one. Run this **in every new terminal**, from the repo root, as its own line (note the leading `.` and space; the script must be a file, never pasted into the terminal):
@@ -208,7 +209,9 @@ cd <repo>\backend
 mvn spring-boot:run
 ```
 
-Expected in the log: `PAYMENT SIMULATOR ACTIVE` (simulator mode), Flyway at the latest version (v10), and `Started PaySphereApplication`. Leave this terminal alone while the app runs. Use a **second terminal** (and load `.env` there too) for test commands. A "Unable to connect to the remote server" error means the app is not running (or you forgot to restart it after changing code).
+Set `PAYMENT_GATEWAY=simulator` and `SECURITY_MODE=strict`. Startup logs show `PAYMENT SIMULATOR ACTIVE` and Flyway v13.
+
+From the repository root, the full simulator stack runs with `docker compose --env-file .env -f infrastructure/docker-compose.yml --profile stack up --build -d`. Open `http://localhost:5173`. The `tools` profile enables pgAdmin.
 
 **4. Run all tests** (Docker must be running):
 
@@ -216,7 +219,7 @@ Expected in the log: `PAYMENT SIMULATOR ACTIVE` (simulator mode), Flyway at the 
 mvn test
 ```
 
-Expected: `BUILD SUCCESS` with `Failures: 0, Errors: 0`. Latest local run (after N9 merchant suspend/reactivate endpoint work): **261 tests**, 0 failures. If your count differs after adding tests, update this line.
+Latest local `mvn test` completed with `BUILD SUCCESS`. Tests run: **290**, failures: 0, errors: 0, skipped: 0. The baseline on `main` was 261 tests.
 
 ---
 
@@ -235,6 +238,10 @@ Names only. Values live in the gitignored `.env`.
 | `APP_ENV` | no | `development` (default) or `production`. In production the simulator and `SECURITY_MODE=open` refuse to start, and Swagger is closed |
 | `SECURITY_MODE` | no | `strict` (default) or `open` (everything public; development only) |
 | `CORS_ALLOWED_ORIGINS` | no | Comma-separated origins, default `http://localhost:5173` |
+| `TRUSTED_PROXY_CIDRS` | no | Trusted reverse-proxy IPs or CIDRs. Blank uses the connection address |
+| `PUBLIC_ORDER_REQUESTS_PER_MINUTE`, `PUBLIC_VERIFY_REQUESTS_PER_MINUTE`, `PUBLIC_SIMULATOR_REQUESTS_PER_MINUTE` | no | Default per-IP limits are 120, 180 and 180 |
+| `RECONCILIATION_STALE_PENDING_REFUND_AFTER`, `RECONCILIATION_ORDER_LOOKBACK`, `RECONCILIATION_PAYMENT_LOOKBACK`, `RECONCILIATION_PAYMENT_GRACE`, `RECONCILIATION_MAX_PER_RUN` | no | Defaults are 30m, 48h, 24h, 10m and 200 |
+| `PGADMIN_EMAIL`, `PGADMIN_PASSWORD` | tools profile | Local pgAdmin credentials |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_MODE` | razorpay mode | Use **test** keys only (`rzp_test_...`). In simulator mode any placeholder values are fine |
 | `SERVER_PORT` | no | Default 8080 |
 
@@ -250,14 +257,16 @@ Access is **deny by default**: any route not listed in `SecurityConfig` is close
 
 | Route | Who |
 |---|---|
-| `GET /health`, `GET /actuator/health` | public |
+| `GET /health`, `GET /actuator/health` | Public. API health reports the configured gateway mode |
+| `GET /actuator/metrics`, `GET /actuator/metrics/{name}`, `GET /actuator/prometheus` | Platform staff |
 | `POST /auth/login` | public (rate limited, audited) |
 | `POST /webhooks/razorpay` | public, protected by the gateway's HMAC signature |
 | `GET /products`, `GET /products/**` | public |
 | `POST /orders` | public (storefront creates an order) |
 | `POST /payments/verify` | public (the HMAC signature is the protection) |
 | `POST /simulator/pay`, `/simulator/webhook`, `/simulator/refund-mode` | public, exist only when `PAYMENT_GATEWAY=simulator` |
-| `GET` orders, payments, refunds, `GET /ledger/transactions`, `GET /dashboard/stats` | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` see all; `MERCHANT_ADMIN` sees only their own merchant's data (fail-closed, via `MerchantScope` in `OrderService`, `PaymentService`, `RefundService`, `LedgerService`, `DashboardController`) |
+| `GET` orders, payments, refunds, `GET /ledger/transactions`, `GET /dashboard/stats` | Platform staff see all. `MERCHANT_ADMIN`, `MERCHANT_OPERATOR` and merchant API keys see their own records through `MerchantScope` |
+| `GET /merchant-api-keys`, `POST /merchant-api-keys`, `POST /merchant-api-keys/{id}/revoke` | `MERCHANT_ADMIN` manages their own merchant's keys |
 | `POST /merchants`, `POST /merchants/{id}/admins`, `POST /merchants/{id}/suspend`, `POST /merchants/{id}/reactivate` | `PLATFORM_ADMIN` only |
 | `GET /merchants` | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` |
 | `GET` ledger accounts, settlements, risk-flags, other dashboard routes | `PLATFORM_ADMIN` or `PLATFORM_OPERATOR` |
@@ -265,7 +274,9 @@ Access is **deny by default**: any route not listed in `SecurityConfig` is close
 | `GET /audit-logs/**` | `PLATFORM_ADMIN` only |
 | Swagger (`/swagger-ui.html`, `/api-docs/**`) | open in development, denied in production |
 
-Orders contain customer name, email and phone. Platform staff can read all orders, payments, refunds and ledger transactions. A `MERCHANT_ADMIN` reads only their own merchant's orders, payments, refunds and ledger transactions, and gets only their own figures from `/dashboard/stats`. This is fail-closed (a caller with no login, an unknown role, or no merchant sees nothing), is decided in one place (`MerchantScope`) and is proven by the `Merchant*IsolationIntegrationTest` classes, `MerchantScopeTest` and `OrderScopeFailClosedIntegrationTest`. A merchant asking for another merchant's payment or refund by id gets `404`, not `403`. A merchant's ledger view is limited to transactions that come from their own payments and refunds; `SETTLEMENT` transactions have no merchant link and are never shown to merchants. The ledger accounts, settlements, risk flags, audit logs and the other dashboard routes are still platform-staff only, so a merchant admin gets `403` there.
+Order responses can contain customer name and email. Cross-tenant reads return `404`. Ledger accounts and settlement transactions remain platform-only. Merchant operators use the same scoped read routes as merchant admins. The `MERCHANT_OPERATOR` role can be assigned through the existing user-role assignments table.
+
+Creating a merchant API key returns `metadata` and the full key once. Store it securely and send it as `X-API-Key` on scoped reads. List and revoke return metadata with prefix and creation, last-use and revocation times. Revocation and merchant suspension apply on the next request. Every response carries `X-Request-Id`.
 
 Status codes worth knowing: `400` invalid request (for example a refund without `Idempotency-Key`), `401` not logged in or bad token, `403` wrong role, `409` business rule (for example refund larger than the balance, or an order whose gateway call failed), `429` too many failed logins, `500` webhook processing failed (so the gateway retries).
 
@@ -321,7 +332,7 @@ All in one database transaction.
    - definite rejection (HTTP 4xx except 408 and 409) → `FAILED`,
    - **timeout, network error, 5xx, 408, 409, or any exception type we did not anticipate → stays `PENDING`** (the gateway may have refunded; never mark it failed on a guess).
 
-The header sent to Razorpay for refund idempotency is **`X-Refund-Idempotency`** (per Razorpay's docs; at least 10 characters). Order creation sends `X-Idempotency-Key`; it is unverified that Razorpay honours that one.
+The adapter derives a stable vendor key from the client key for `X-Refund-Idempotency`, including for valid eight- and nine-character client keys. Order creation supplies the business reference as the receipt. [Razorpay refund contract](https://razorpay.com/docs/api/refunds/create-normal) and [order contract](https://razorpay.com/docs/api/orders/create).
 
 A `PENDING` refund is resolved by a webhook (7.2) or by reconciliation (7.5).
 
@@ -381,6 +392,9 @@ Flyway owns the schema; Hibernate only validates it.
 | V8 | adds the `PLATFORM_OPERATOR` role |
 | V9 | `merchants` table |
 | V10 | merchant on `products` and `business_orders` |
+| V11 | `MERCHANT_OPERATOR` role |
+| V12 | merchant API keys with a unique prefix and SHA-256 digest |
+| V13 | removes the unused `REFUNDS_PAYABLE` account if it has zero ledger references |
 
 **Rules:** never edit a migration that has been applied; add a new `V<next>__description.sql` (two underscores after the version). Because `audit_logs.actor_user_id` references `users ON DELETE SET NULL`, a user with audit history can no longer be deleted; disable users instead.
 
@@ -409,10 +423,10 @@ These are the project's invariants. Check every change against them.
 
 11. **Deny by default.** Every new endpoint must be added to `SecurityConfig` deliberately and to `HttpSecurityIntegrationTest`.
 12. **Least privilege.** Money-moving and audit endpoints are `PLATFORM_ADMIN` only. Operators are read-only.
-13. **JWT:** HS256, secret from the environment (at least 32 chars, no default), 15-minute lifetime, issuer checked, role claims mapped to `ROLE_*`. The filter is created inside `SecurityConfig` and is intentionally **not** a `@Component`.
+13. **JWT.** HMAC signing with an environment-provided secret of at least 32 bytes. The default lifetime is 15 minutes. The filter verifies the signature and issuer, maps roles and checks the current merchant status for merchant tokens.
 14. **Identity comes from the token, never from the request.** A client-supplied "reviewer" or "actor" field is ignored (`CurrentUser`). Foreign-key columns that hold a user id are only filled with ids that exist.
 15. **Passwords:** BCrypt cost 12. Login returns the **same error and similar timing** for unknown user, wrong password and disabled user.
-16. **Brute force:** failed logins are limited (5 per IP+email, 20 per IP, 15-minute window). It is in-memory and uses `getRemoteAddr()`, so it needs a distributed store and proxy-aware IP handling before scaling out.
+16. **Brute force.** Login limits are 5 failures per IP and email and 20 per IP per 15 minutes. Orders, verification and simulator requests have separate per-IP budgets. Forwarded addresses are accepted only through configured trusted proxies.
 17. **CORS:** explicit allow-list from `CORS_ALLOWED_ORIGINS`. Never `*`. Allowed headers: `Authorization`, `Content-Type`, `Idempotency-Key`.
 18. **Dev-only features must fail closed in production:** the simulator and `SECURITY_MODE=open` throw at startup when `APP_ENV=production`.
 
@@ -438,7 +452,7 @@ These are the project's invariants. Check every change against them.
 
 ## 10. Testing and CI
 
-`mvn test` runs the whole suite (latest local run: 261 tests after N9 merchant suspend/reactivate endpoint work):
+`mvn test` runs the whole suite. Phase A passed **290 tests** with zero failures, errors or skips, up from 261 on `main`.
 
 | Kind | Classes |
 |---|---|
@@ -486,35 +500,23 @@ CI is `.github/workflows/backend-ci.yml` (`PaySphere Backend CI / Build, Test & 
 27. **N9 shared scope rule:** the three private copies of `merchantScope()` were replaced by `MerchantScope.current()` (`security/MerchantScope.java`). Empty means no restriction and is given only to `PLATFORM_*` roles; anyone else gets their own merchant, or an all-zero id that matches nothing. No behaviour change; `MerchantScopeTest` (8 tests). Services must call this and never write their own copy.
 28. **N9 dashboard scoping:** `GET /api/v1/dashboard/stats` is open to `MERCHANT_ADMIN` and returns only that merchant's orders, payments and refunds figures, summed in the database. The settlements, risk-flag, webhook and ledger counts have no merchant link, so they are left out of the JSON for merchants instead of shown as `0` (`@JsonInclude(NON_NULL)`); platform staff output is unchanged. Other dashboard routes stay staff-only. Proven by `MerchantDashboardIsolationIntegrationTest` (6 tests) and the existing `DashboardStatsIntegrationTest`.
 29. **N9 ledger scoping (PR #36):** `GET /api/v1/ledger/transactions` (and its `sourceType` filter) is open to `MERCHANT_ADMIN` and returns only transactions that come from that merchant's payments (`PAYMENT`) and refunds (`REFUND`, `ADJUSTMENT`), found through the order with a subquery, so no new column was needed and the append-only triggers are untouched. `GET /ledger/accounts` stays staff-only. The endpoint now returns a flat `LedgerTransactionResponse` (entries with account code and name; no idempotency key) built inside the service transaction, and the page size is capped at 100. This also fixed a bug that predated scoping: the endpoint used to return the JPA entities, which loop (transaction, entries, transaction), so the JSON was cut off whenever entries existed, even for platform staff. Proven by `MerchantLedgerIsolationIntegrationTest` (6 tests; 4 errored with invalid JSON before the response object existed).
-30. **N9 merchant suspension at login:** `AuthService.login` requires a merchant user's merchant to be `ACTIVE`; suspended merchant users receive the generic invalid-credentials response. A token issued before suspension remains valid until expiry (up to 15 minutes). Proven by `MerchantSuspensionLoginIntegrationTest` and `AuthServiceTest`.
-31. **N9 suspended merchants cannot take new orders:** `ProductRepository.findSellableByProductCode` requires both an active product and an active merchant. Existing orders/payment flows are not changed, preserving late-payment handling. Public product listing still shows suspended merchants' products (follow-up).
-32. **N9 suspend/reactivate actions:** platform-admin-only `POST /api/v1/merchants/{id}/suspend` and `/reactivate`; repeated same-status requests are no-ops and do not create duplicate audit entries. `MerchantSuspendEndpointIntegrationTest` covers the endpoints. Local full suite: 261 tests, 0 failures. These changes are merged in PR #40 (`de67ab3`).
+30. **N9 merchant suspension.** Login and per-request authentication check the merchant's current status.
+31. **N9 suspended merchants.** Checkout and the public catalog share the same sellability predicate. Existing payment and late-payment flows continue for previously created orders.
+32. **N9 suspend/reactivate actions.** PR #40 (`de67ab3`) added platform-admin-only status changes with audit entries. The 261-test baseline included that change.
 
 ---
 
 ## 12. Known issues and technical debt
 
-- **Reconciliation limits:** the gateway is queried only for orders with a gateway order id and status `PAYMENT_INITIATED`, `PAYMENT_EXPIRED`, or `PAYMENT_FAILED`. Unpaid orders older than 48 hours are not checked again. Gateway refunds we never recorded are picked up only through the `refund.processed` webhook. A payment with more than 100 refunds shows only the first 100 to reconciliation.
-- Reconciliation flags reuse the `risk_flags` table; thresholds (30 minutes, 5-minute grace) are constants, not settings.
-- `RazorpayAdapter.createOrder` and `fetchPayment` still wrap failures in a plain `RuntimeException`; only `createRefund` and `fetchRefundsForPayment` throw the typed `GatewayException`.
-- Order creation sends `X-Idempotency-Key`; it is **unverified** that Razorpay honours it for orders.
-- A refund is marked `PROCESSED` as soon as the gateway accepts it, even if the gateway's own status is still `pending`. A later `refund.failed` is handled by reversal (7.2), which is why that reversal exists.
-- `audit_logs.actor_user_id` is deliberately left empty (it is a foreign key and must never block a payment); the actor is the email. Audit rows for logins are written asynchronously and could be lost in a crash. `AuditService.log` and `logSystem` are also `@Async` (`@EnableAsync` is enabled) and swallow their own errors; money events use `record`, which runs in the business transaction.
-- The client IP is `getRemoteAddr()` only. Behind a reverse proxy this is the proxy's address until a trusted-proxy setting is added.
-- The login rate limiter and the simulator keep state in memory (lost on restart, not shared between servers).
-- Settlements are entered manually by an admin; tax is not modelled; settlement currency is hardcoded to INR.
-- Payment method details (card, bank, wallet, VPA) are mostly not stored.
-- **Multi-tenancy is incomplete:** orders, payments, refunds, dashboard figures and ledger transactions are merchant-scoped and cross-tenant tested. Merchant suspension blocks login and new orders. Merchants cannot start refunds, and products are not managed per merchant. Settlements, risk flags, audit logs and reconciliation remain staff-only (merchant admins get `403`); this is a deliberate access boundary, not merchant-level scoping. Do not treat the system as safe for several merchants until the remaining N9 work is resolved.
-- **Suspension is not immediate for already-authenticated sessions:** login checks merchant status, but an access token issued before suspension remains usable until it expires (up to 15 minutes). Immediate revocation would require checking merchant status on each request or another revocation mechanism; neither is implemented.
-- **Suspended merchant product listing:** `GET /products` and `GET /products/{code}` still list suspended merchants' products. New order creation is blocked; hiding those products from public listings is a follow-up.
-- **Suspend/reactivate endpoint delivery state:** the endpoint implementation and its tests are merged in PR #40 (`de67ab3`); the full local suite passed 261 tests.
-- **Other endpoints that return JPA entities directly have not been checked** for the looping-JSON problem the ledger endpoint had (candidate for N16). Entities that point at each other will cut the JSON off or fail.
-- **No test yet checks the shape of a ledger transaction's entries in the response** (balanced debit and credit, no `idempotencyKey`). A first attempt was removed because it read the first row of the list and did not find its own data; write a version that finds the transaction by id.
-- `SecurityConfig` has a redundant duplicate admin rule for refunds and risk-flag dismissal; access is unaffected.
-- Redis runs in Docker but nothing uses it.
-- `spring.jpa.open-in-view` is on (warning in the log).
-- `mvnw.cmd` is broken and has an uncommitted local edit; do not commit it.
-- The frontend problems in section 14.
+- Reconciliation checks recent orders with gateway IDs and recent recorded payments. Lookbacks are configurable. Gateway-refund lookups remain limited to the first 100 refunds per payment.
+- Accepted refunds use the existing provisional booking workflow. A later `refund.failed` reverses the ledger posting. Real Razorpay checkout and refunds have not been exercised against an account.
+- Login audit writes are asynchronous. New transactional audit events retain an existing signed user ID where available. Historical rows remain append-only.
+- Suspension adds an indexed database check per merchant JWT request. Reactivation restores access for unexpired JWTs and unrevoked API keys.
+- The rate limiters and simulator keep state per process. Limits reset on restart.
+- Settlements are manually entered in INR. Payment method details remain limited to display-safe fields.
+- Merchant-initiated refunds were deferred pending tests for tenant checks under lock and concurrent money movement. Merchant-level product management also remains open. **Do not treat the system as safe for several merchants** until remaining N9 work is complete.
+- Use installed Maven. The checked-in Windows wrapper still points to a machine-specific setup.
+- See section 14 for frontend status.
 
 ---
 
@@ -524,7 +526,7 @@ Each item lists an acceptance test. Keep the steps small, one branch each.
 
 **N10. Dashboard numbers. (Done except pagination of list endpoints.)** SQL aggregate queries instead of `findAll()`; revenue net of refunds; pagination. Acceptance: with a known set of payments and refunds the dashboard figures equal the hand-computed ones (add an integration test).
 
-**N9. Multi-tenancy** (required by the original project proposal). **In progress.** Done and merged: merchant schema/onboarding, merchant-linked users and tokens, fail-closed read scoping for orders, payments, refunds, dashboard figures and ledger transactions with cross-tenant tests. Merged: merchant suspension at login, blocking new orders for suspended merchants, and platform-admin suspend/reactivate endpoints with audit entries (PR #40, `de67ab3`). Remaining: merchant-initiated refunds, products managed per merchant, hashed/revocable API keys, merchant-operator role, and hiding suspended merchants' products from public listings. Settlements, audit logs, risk flags and reconciliation remain staff-only by design; revisit only if the business model requires merchant access.
+**N9. Multi-tenancy.** Scoped reads, catalog filtering, live suspension, the merchant operator role and merchant API keys are implemented. Merchant refunds and merchant-managed products remain open.
 
 - [x] Merchants table
 - [x] Merchant on products and orders
@@ -536,53 +538,56 @@ Each item lists an acceptance test. Keep the steps small, one branch each.
 - [x] One shared fail-closed rule, `MerchantScope.current()`, used by orders, payments, refunds and the dashboard (`MerchantScopeTest`)
 - [x] Dashboard stats (`GET /dashboard/stats`) scoped per merchant, sums computed in the database; platform-wide fields (settlements, risk flags, webhooks, ledger count) are left out for merchants (`MerchantDashboardIsolationIntegrationTest`)
 - [x] Ledger transaction reads scoped per merchant through the source's order (no new column, append-only triggers untouched); `SETTLEMENT` transactions have no merchant link and are never shown to merchants; flat `LedgerTransactionResponse` replaces the looping entity (`MerchantLedgerIsolationIntegrationTest`)
-- [x] Suspended merchant users cannot log in; prior-issued tokens remain valid until expiry (up to 15 minutes)
+- [x] Suspension blocks login, existing JWTs and API keys on the next request
 - [x] Suspended merchant products cannot receive new orders; existing orders/payment flows remain unchanged
 - [x] Platform-admin suspend/reactivate endpoints implemented and locally tested (6 endpoint tests); merged in PR #40 (`de67ab3`)
-- [ ] Hide suspended merchants' products from public product listing
+- [x] Hide suspended merchants' products from the public catalog
 - [ ] Merchant-initiated refunds (merchant A must never refund or reconcile merchant B's data); money-moving, so its own careful step
-- [ ] Merchant-operator role
-- [ ] Hashed, revocable API keys
+- [x] Merchant operator role with scoped reads
+- [x] Hashed, revocable API keys and audit events
+- [ ] Merchant-managed products
 - [x] Decision: settlements, audit logs, risk flags and reconciliation remain staff-only for merchants; the ledger and audit tables are append-only, so never backfill by disabling triggers
 
-**Planned, after N9: live dashboard updates** (Server-Sent Events, sent only after commit, filtered by merchant, no customer data). Not in `main`.
+**Live dashboard updates.** SSE was deferred. Dashboard refresh uses polling.
 
-**N12. Observability.** Structured logs with correlation ids, metrics, and alerts for `FAILED` webhooks, old `PENDING` refunds, ledger imbalance and reconciliation findings.
+**N12. Observability.** JSON logs carry generated request IDs. Staff-only Actuator endpoints publish failed webhooks, stale pending refunds, reconciliation findings and ledger imbalance. See `infrastructure/alerts/paysphere.rules.yml` for sample Prometheus rules.
 
-**N13. Redis decision.** Use it (shared rate limiting and idempotency cache) or remove it from docker-compose.
+**N13. Redis decision.** Removed the unused Compose service. PostgreSQL uniqueness enforces idempotency. Rate limits are in-memory for the single-instance stack.
 
-**N14. Hardening and deployment.** Rate limiting on public endpoints (`POST /orders`, `/payments/verify`), security headers and HTTPS, proxy-aware client IP, token refresh and revocation, password reset, MFA for admins, a least-privilege database role that cannot drop triggers, a secrets manager, backups, a Dockerfile and a deploy pipeline.
+**N14. Hardening and deployment.** Public limits, headers, trusted proxies, Actuator restrictions and Docker packaging are implemented. Deployment TLS, backups, production credential management, least-privilege roles and MFA remain open.
 
-**N16. Small cleanups.** Typed `GatewayException` for `createOrder` and `fetchPayment`; configurable reconciliation thresholds; fill `audit_logs.actor_user_id` safely (only for ids that exist); remove the dead `REFUNDS_PAYABLE` account.
+**N16. Cleanup.** DTOs replaced JPA responses, open-in-view is off, gateway errors have typed outcomes, reconciliation thresholds are configurable, and audit records can reference an existing signed user. V13 conditionally removes the unused ledger account.
 
 **N15. Deliverables from the project proposal:** schema diagram, sequence diagrams (checkout, webhook, refund, reconciliation), test report, CI evidence, monitoring screenshots, demo video and final report. State clearly that the gateway is simulated and that no real money is handled.
 
 ---
 
-## 14. Frontend handover (for the person building the UI)
+## 14. Frontend architecture and demo
 
-The frontend is **not safe to demo as real** yet:
+React and Vite serve a public storefront and a staff console. Hash routes let each screen open directly on a static host. The company session lives in React memory. A reload requires sign-in, and an authenticated `401` clears the current session. The server's route and tenant checks remain authoritative.
 
-1. **Fake checkout:** it never loads Razorpay Checkout and invents a random payment id and signature. The backend correctly rejects them.
-2. **Fake success:** `api/client.ts` has `catch` blocks that fabricate data, including a `CAPTURED` payment with `signatureVerified: true` when verification fails. Remove every silent fallback so real errors are shown.
-3. **Sample data everywhere:** list screens fall back to hardcoded mock data when the API fails, with no indicator.
-4. **"Simulate Webhook Delivery"** only shows an alert and sends nothing. It can now call `POST /simulator/webhook` for real.
-5. **API base URL is hardcoded** to `http://localhost:8080`; move it to a Vite env variable.
+The API client uses `VITE_API_BASE_URL` or the local default `http://localhost:8080/api/v1`. The Docker frontend uses the same-origin `/api/v1` nginx proxy. The client unwraps `ApiResponse`, carries the server request ID with errors, and leaves failed requests visible. It has no preview data.
 
-**What to build:**
+The storefront sends the product code to create a server-priced order. Successful simulator attempts return a signature for the verification endpoint. For a decline, the simulator returns no signature. The storefront uses its signed failure webhook to record the failed attempt. Razorpay mode loads Checkout on demand and uses the gateway order ID and public key from the order response. [Razorpay Checkout integration](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps).
 
-- **Simulator checkout.** If `order.razorpayOrderId` starts with `order_sim_`: call `POST /simulator/pay` with `{razorpayOrderId, outcome: "SUCCESS" | "FAILURE"}`, then `POST /payments/verify` with the returned `razorpayPaymentId`, `razorpayOrderId`, `razorpaySignature`.
-- **Real checkout (later).** Load `https://checkout.razorpay.com/v1/checkout.js`; open it with `key: order.razorpayKeyId` and `order_id: order.razorpayOrderId`. **Do not pass an amount**; the order already holds it. In the success handler call `POST /payments/verify`.
-- **Staff login page.** `POST /auth/login` returns `accessToken`; send `Authorization: Bearer <token>` on every staff request. Tokens last 15 minutes; on 401 return to login. Show a friendly message on 429 (too many attempts).
-- **Refunds must send an `Idempotency-Key` header** (for example `crypto.randomUUID()`), reused when the user retries the same refund. Without it the API answers `400`.
-- A refund can come back with status `PENDING` (outcome unknown); show it as "processing", not as failed. It resolves by webhook or by the nightly reconciliation.
-- Admin buttons that now have an API: `POST /reconciliation/run` (shows `problemsFound`, `newFlags`, `refundsSettled`, `findings`) and flag dismissal (the server ignores any reviewer id you send).
-- **Storefront** may call only: products, `POST /orders`, `POST /payments/verify`, and the simulator.
-- Order details are staff-only; take checkout data from the `POST /orders` response. An order can show `PAYMENT_EXPIRED` and later `PAYMENT_CAPTURED` if the customer paid late.
-- Never put gateway secrets in code. Keep JWTs in memory where possible and re-login, rather than long-lived storage.
-- The dashboard refresh button shows no visible change; add a loading state and a "last updated" time.
+The console includes Dashboard, Orders, Payments, Refunds, Ledger, Settlements, Risk flags, Reconciliation, Audit log, Merchants and the simulator console where the role allows. Payment refund history opens by payment or order ID. Refund retries preserve the request's original idempotency key. Pending refunds display **Processing**.
+
+The CSS uses light and dark palettes, a responsive navigation drawer, keyboard-operable dialogs and scrollable tables. Browser storage holds only the theme preference. The gateway badge reflects the backend configuration.
+
+- [Frontend setup](frontend/README.md)
+- [Database schema](docs/architecture.md)
+- [Payment sequences](docs/payment-flows.md)
+- [Test and contrast report](docs/test-report.md)
+
+Load the local admin environment and then run the PowerShell demo from the repository root. It requires the simulator and handles no real money.
+
+```powershell
+. .\scripts\load-env.ps1
+.\docs\demo-simulator.ps1
+```
 
 ---
+
 
 ## 15. Pitfalls already hit (avoid repeating)
 

@@ -12,8 +12,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
@@ -37,6 +39,8 @@ class GatewayPaymentReconcilerTest {
     @Mock private PaymentGateway paymentGateway;
     @Mock private PaymentService paymentService;
     @Mock private PaymentRepository paymentRepository;
+    @Spy private ReconciliationProperties properties = new ReconciliationProperties(
+            Duration.ofMinutes(30), Duration.ofHours(48), Duration.ofHours(24), Duration.ofMinutes(10), 200);
     @InjectMocks private GatewayPaymentReconciler reconciler;
 
     private final Instant now = Instant.parse("2026-01-01T12:00:00Z");

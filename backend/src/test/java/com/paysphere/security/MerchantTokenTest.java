@@ -1,5 +1,8 @@
 package com.paysphere.security;
 
+import com.paysphere.merchant.MerchantRepository;
+import com.paysphere.merchant.MerchantStatus;
+
 import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +15,10 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** N9 step 3: the merchant travels inside the signed login token and cannot be forged. */
 class MerchantTokenTest {
@@ -27,7 +34,9 @@ class MerchantTokenTest {
     private void runFilter(String bearerToken) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer " + bearerToken);
-        new JwtAuthFilter(jwt).doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+        MerchantRepository merchants = mock(MerchantRepository.class);
+        when(merchants.existsByIdAndStatus(any(UUID.class), eq(MerchantStatus.ACTIVE))).thenReturn(true);
+        new JwtAuthFilter(jwt, merchants).doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
     }
 
     @Test

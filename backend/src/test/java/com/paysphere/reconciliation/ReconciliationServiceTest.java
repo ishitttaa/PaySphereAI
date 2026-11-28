@@ -9,8 +9,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import java.util.Map;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -33,6 +36,9 @@ class ReconciliationServiceTest {
     @InjectMocks private ReconciliationService service;
     @Mock private RefundReconciler refundReconciler;
     @Mock private GatewayPaymentReconciler gatewayPaymentReconciler;
+    @Mock private ApplicationEventPublisher events;
+    @Spy private ReconciliationProperties properties = new ReconciliationProperties(
+            Duration.ofMinutes(45), Duration.ofHours(48), Duration.ofHours(24), Duration.ofMinutes(10), 200);
 
     private final Instant now = Instant.parse("2026-01-01T12:00:00Z");
 
@@ -46,7 +52,7 @@ class ReconciliationServiceTest {
         when(gatewayPaymentReconciler.reconcile(any()))
                  .thenReturn(new GatewayPaymentResult(Map.of(), List.of()));
         UUID id = UUID.randomUUID();
-        when(queries.findAllProblems(now.minus(ReconciliationService.STALE_PENDING_REFUND_AFTER)))
+        when(queries.findAllProblems(now.minus(Duration.ofMinutes(45))))
                 .thenReturn(List.of(finding(id)));
         when(riskFlagRepository.existsByEntityTypeAndEntityIdAndRuleCode(
                 "Payment", id, "RECON_PAYMENT_NOT_IN_LEDGER")).thenReturn(false);
@@ -55,6 +61,7 @@ class ReconciliationServiceTest {
 
         assertThat(report.problemsFound()).isEqualTo(1);
         assertThat(report.newFlags()).isEqualTo(1);
+        verify(events).publishEvent(report);
         verify(riskFlagRepository).save(any(RiskFlag.class));
         verify(auditService).record(eq("RECONCILIATION_RUN"), eq("Reconciliation"), isNull(),
                 contains("1 problem"), eq("TEST"));
@@ -66,7 +73,7 @@ class ReconciliationServiceTest {
                 .thenReturn(new GatewayPaymentResult(Map.of(), List.of()));
 
         UUID id = UUID.randomUUID();
-        when(queries.findAllProblems(now.minus(ReconciliationService.STALE_PENDING_REFUND_AFTER)))
+        when(queries.findAllProblems(now.minus(Duration.ofMinutes(45))))
                 .thenReturn(List.of(finding(id)));
         when(riskFlagRepository.existsByEntityTypeAndEntityIdAndRuleCode(
                 "Payment", id, "RECON_PAYMENT_NOT_IN_LEDGER")).thenReturn(true);

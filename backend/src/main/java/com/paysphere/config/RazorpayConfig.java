@@ -42,11 +42,7 @@ public class RazorpayConfig {
             return;
         }
 
-        // Redact the key for logging — show only first 12 chars
-        String redactedKeyId = keyId.length() > 12
-                ? keyId.substring(0, 12) + "..." + "[REDACTED]"
-                : "[REDACTED]";
-        log.info("Razorpay configured: mode={}, keyId={}", mode, redactedKeyId);
+        log.info("Razorpay configured: mode={}", mode);
 
         if ("live".equals(mode) && keyId.startsWith("rzp_test_")) {
             throw new IllegalStateException(

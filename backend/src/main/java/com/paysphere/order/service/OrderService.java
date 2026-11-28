@@ -3,6 +3,7 @@ package com.paysphere.order.service;
 import com.paysphere.common.exception.BusinessException;
 import com.paysphere.common.exception.ResourceNotFoundException;
 import com.paysphere.config.RazorpayConfig;
+import com.paysphere.gateway.GatewayException;
 import com.paysphere.gateway.PaymentGateway;
 import com.paysphere.order.dto.CreateOrderRequest;
 import com.paysphere.order.dto.OrderResponse;
@@ -38,8 +39,7 @@ import com.paysphere.security.MerchantScope;
  * 5. Store the razorpay_order_id and transition to PAYMENT_INITIATED
  * 6. Return order details including razorpay_order_id and public key_id
  *
- * Step 3 happens BEFORE step 4. This guarantees a local audit trail
- * even if the Razorpay call fails.
+ * The local order and its gateway identifier are committed together.
  */
 @Slf4j
 @Service
@@ -54,13 +54,12 @@ public class OrderService {
     /**
      * Create a new business order and initiate with Razorpay.
      *
-     * @Transactional ensures the local DB changes are atomic.
-     * If the Razorpay call fails, we catch the exception, update the status
-     * to PAYMENT_FAILED, and rethrow. The DB record is always consistent.
+     * A gateway failure rolls back the local order. Payment attempts on existing
+     * orders are recorded separately through the payment and webhook flows.
      */
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest request) {
-        log.info("Creating order for product: {}", request.productCode());
+        log.debug("Creating storefront order");
 
         // Step 1: Look up product price — NEVER trust client amount
         Product product = productRepository
@@ -104,11 +103,8 @@ public class OrderService {
 
             log.info("Order initiated: ref={}, razorpayOrderId={}", orderReference, order.getRazorpayOrderId());
 
-        } catch (Exception e) {
-            // Razorpay call failed — update status and rethrow
-            log.error("Failed to create Razorpay order for ref={}: {}", orderReference, e.getMessage());
-            order.transitionTo(BusinessOrderStatus.PAYMENT_FAILED);
-            orderRepository.save(order);
+        } catch (GatewayException e) {
+            log.warn("Gateway order creation failed: ref={}, outcome={}", orderReference, e.getOutcome());
             throw new BusinessException("RAZORPAY_ERROR",
                     "Payment gateway error. Please try again. [ref: " + orderReference + "]");
         }

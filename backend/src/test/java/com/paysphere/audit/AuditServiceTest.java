@@ -3,6 +3,7 @@ package com.paysphere.audit;
 import com.paysphere.audit.entity.AuditLog;
 import com.paysphere.audit.repository.AuditLogRepository;
 import com.paysphere.audit.service.AuditService;
+import com.paysphere.security.ClientIpResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -22,7 +23,7 @@ import static org.mockito.Mockito.verify;
 class AuditServiceTest {
 
     private final AuditLogRepository repository = mock(AuditLogRepository.class);
-    private final AuditService service = new AuditService(repository);
+    private final AuditService service = new AuditService(repository, new ClientIpResolver(""));
 
     @AfterEach
     void cleanUp() {

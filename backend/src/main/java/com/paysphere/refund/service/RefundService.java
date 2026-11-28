@@ -129,13 +129,12 @@ public class RefundService {
                     payment.getRazorpayPaymentId(), refundAmount, request.reason(), idempotencyKey);
         } catch (Exception e) {
             if (isDefinitiveFailure(e)) {
-                log.error("Refund rejected by gateway: refundId={}, error={}", refund.getId(), e.getMessage());
+                log.error("Refund rejected by gateway: refundId={}", refund.getId(), e);
                 refund.setStatus(RefundStatus.FAILED);
             } else {
                 // Timeout or network error: the gateway may or may not have refunded.
                 // Do NOT mark FAILED. Leave PENDING for the webhook / reconciliation.
-                log.error("Refund outcome UNKNOWN, left PENDING: refundId={}, error={}",
-                        refund.getId(), e.getMessage());
+                log.error("Refund outcome UNKNOWN, left PENDING: refundId={}", refund.getId(), e);
             }
         }
 

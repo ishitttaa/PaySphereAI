@@ -2,6 +2,7 @@ package com.paysphere.auth;
 
 import com.paysphere.audit.service.AuditService;
 import com.paysphere.common.response.ApiResponse;
+import com.paysphere.security.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -23,12 +24,13 @@ public class AuthController {
     private final AuditService auditService;
     private final AuthService authService;
     private final LoginAttemptLimiter limiter;
+    private final ClientIpResolver clientIp;
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest http) {
 
-        String ip = http.getRemoteAddr();
+        String ip = clientIp.resolve(http);
         String userAgent = http.getHeader("User-Agent");
         String email = request.email().trim().toLowerCase();
         String ipKey = "ip:" + ip;

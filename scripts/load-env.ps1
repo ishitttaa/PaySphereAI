@@ -5,7 +5,10 @@ if (-not (Test-Path $envFile)) {
 }
 Get-Content $envFile | ForEach-Object {
     if ($_ -match '^\s*([^#=\s]+)\s*=\s*(.*)$') {
-        [Environment]::SetEnvironmentVariable($matches[1], $matches[2].Trim('"'), 'Process')
+        $value = $matches[2].Trim('"')
+        if ($value -ne '') {
+            [Environment]::SetEnvironmentVariable($matches[1], $value, 'Process')
+        }
     }
 }
 foreach ($name in 'DB_USER','DB_PASSWORD','DATABASE_URL','JWT_SECRET','ADMIN_EMAIL','ADMIN_PASSWORD') {

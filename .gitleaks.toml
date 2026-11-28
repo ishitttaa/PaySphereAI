@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "paysphere-live-razorpay-key"
+description = "Razorpay live key ID"
+regex = '''\brzp_live_[A-Za-z0-9]{10,}\b'''
+keywords = ["rzp_live_"]

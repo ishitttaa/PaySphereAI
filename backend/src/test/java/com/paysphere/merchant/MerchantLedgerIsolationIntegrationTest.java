@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -159,6 +160,15 @@ class MerchantLedgerIsolationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void aMerchantOperatorHasTheSameTenantIsolationAsAnAdmin() throws Exception {
+        String operator = jwtService.createToken(UUID.randomUUID(), "operator@example.com",
+                List.of("MERCHANT_OPERATOR"), merchantB);
+
+        assertThat(transactionIdsIn(get("/api/v1/ledger/transactions?size=100", operator)))
+                .containsExactlyInAnyOrder(bPaymentTx, bRefundTx);
+    }
+
+    @Test
     void theSourceTypeFilterIsAlsoScoped() throws Exception {
         Set<UUID> payments = transactionIdsIn(
                 get("/api/v1/ledger/transactions?sourceType=PAYMENT&size=100", merchantToken(merchantA)));
@@ -167,6 +177,38 @@ class MerchantLedgerIsolationIntegrationTest extends BaseIntegrationTest {
 
         assertThat(payments).containsExactly(aPaymentTx);
         assertThat(settlements).isEmpty();
+    }
+
+    @Test
+    void theTransactionResponseContainsBalancedFlatEntries() throws Exception {
+        MvcResult result = get("/api/v1/ledger/transactions?size=100", merchantToken(merchantA));
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        JsonNode rows = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("content");
+        JsonNode transaction = StreamSupport.stream(rows.spliterator(), false)
+                .filter(row -> aPaymentTx.toString().equals(row.path("id").asText()))
+                .findFirst().orElseThrow();
+
+        assertThat(transaction.has("idempotencyKey")).isFalse();
+        JsonNode entries = transaction.path("entries");
+        assertThat(entries).hasSize(2);
+        assertThat(entries).allSatisfy(entry -> {
+            assertThat(entry.path("id").asText()).isNotBlank();
+            assertThat(entry.path("accountName").asText()).isNotBlank();
+            assertThat(entry.path("currency").asText()).isEqualTo("INR");
+            assertThat(entry.path("amountPaise").isIntegralNumber()).isTrue();
+            assertThat(entry.has("ledgerTransaction")).isFalse();
+        });
+        JsonNode debit = StreamSupport.stream(entries.spliterator(), false)
+                .filter(e -> "DEBIT".equals(e.path("entryType").asText()))
+                .findFirst().orElseThrow();
+        JsonNode credit = StreamSupport.stream(entries.spliterator(), false)
+                .filter(e -> "CREDIT".equals(e.path("entryType").asText()))
+                .findFirst().orElseThrow();
+        assertThat(debit.path("accountCode").asText()).isEqualTo("RAZORPAY_RECEIVABLE");
+        assertThat(credit.path("accountCode").asText()).isEqualTo("REVENUE");
+        assertThat(debit.path("amountPaise").asLong()).isEqualTo(100)
+                .isEqualTo(credit.path("amountPaise").asLong());
     }
 
     @Test

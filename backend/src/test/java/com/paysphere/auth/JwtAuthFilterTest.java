@@ -1,5 +1,7 @@
 package com.paysphere.auth;
 
+import com.paysphere.merchant.MerchantRepository;
+
 import com.paysphere.security.JwtAuthFilter;
 import com.paysphere.security.JwtService;
 import org.junit.jupiter.api.AfterEach;
@@ -20,7 +22,7 @@ class JwtAuthFilterTest {
 
     private static final String SECRET = "test-secret-test-secret-test-secret-1234";
     private final JwtService jwt = new JwtService(SECRET, 900);
-    private final JwtAuthFilter filter = new JwtAuthFilter(jwt);
+    private final JwtAuthFilter filter = new JwtAuthFilter(jwt, org.mockito.Mockito.mock(MerchantRepository.class));
 
     @AfterEach
     void clear() {
