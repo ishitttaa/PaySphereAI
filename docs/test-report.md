@@ -17,6 +17,8 @@ Verified locally on 29 November 2026 with Java 21, Spring Boot 3.3.5, PostgreSQL
 | Maven CycloneDX plugin | Generated the dependency SBOM successfully |
 | OSV Maven scan | 104 packages scanned, 22 with findings, 99 unique advisory IDs. The workflow uploads the advisory report for review |
 
+GitHub Actions passed for PR #41. The backend workflow ran the Maven dependency scan and Gitleaks. The frontend workflow ran lint, tests, the build, and the production npm audit. The Maven scan step publishes advisories for review. [Backend run](https://github.com/ishitttaa/PaySphereAI/actions/runs/46192840017) · [Frontend run](https://github.com/ishitttaa/PaySphereAI/actions/runs/46192840182).
+
 Backend regression coverage includes suspended catalog filtering and existing orders, ledger entries selected by transaction ID, DTO serialization, merchant operator access, key creation and revocation, cross-tenant reads, existing sessions after suspension, audit actor foreign keys, proxy trust, headers, rate limits, request correlation, secret-free login logging and operational metrics. Local Razorpay HTTP tests cover typed failures and the external refund idempotency header.
 
 The two new catalog tests failed on the original catalog and passed with the common active-merchant filter. Frontend tests cover role navigation, typed errors, paise formatting, refund-key reuse, and checkout error and decline handling.
@@ -75,4 +77,4 @@ Ratios are sRGB relative-luminance comparisons for text, links, badges, focus tr
 | `--control-border` | `--surface-2` | 3.0 | 3.43 | 3.88 |
 | `--focus` | `--surface-2` | 3.0 | 5.82 | 8.49 |
 
-These are palette checks. A full accessibility certification, GitHub-hosted workflow runs, deployed alert delivery and real Razorpay checkout remain unverified. Merchant-initiated refunds and SSE were deferred. The dashboard polls the scoped stats endpoint.
+These are palette checks. A full accessibility certification, deployed alert delivery and real Razorpay checkout remain unverified. Merchant-initiated refunds and SSE were deferred. The dashboard polls the scoped stats endpoint.
