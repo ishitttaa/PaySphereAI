@@ -1,8 +1,7 @@
 package com.paysphere.ledger.controller;
 
 import com.paysphere.common.response.ApiResponse;
-import com.paysphere.ledger.entity.LedgerAccount;
-import com.paysphere.ledger.entity.LedgerTransaction;
+import com.paysphere.ledger.dto.LedgerAccountResponse;
 import com.paysphere.ledger.service.LedgerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,8 +28,9 @@ public class LedgerController {
 
     @Operation(summary = "List all chart-of-accounts ledger accounts")
     @GetMapping("/accounts")
-    public ResponseEntity<ApiResponse<List<LedgerAccount>>> getAccounts() {
-        List<LedgerAccount> accounts = ledgerService.listAccounts();
+    public ResponseEntity<ApiResponse<List<LedgerAccountResponse>>> getAccounts() {
+        List<LedgerAccountResponse> accounts = ledgerService.listAccounts().stream()
+                .map(LedgerAccountResponse::from).toList();
         return ResponseEntity.ok(ApiResponse.success(accounts));
     }
 

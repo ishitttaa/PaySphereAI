@@ -11,7 +11,7 @@ import java.util.UUID;
  *
  * Fail-closed:
  *  - empty ("no restriction") is returned ONLY for platform staff (roles starting with PLATFORM_),
- *  - everybody else (merchant users, unknown roles, anonymous, nobody logged in) is limited to
+ *  - everybody else (including merchant admins and operators) is limited to
  *    their own merchant,
  *  - a caller without a merchant gets an all-zero id, which matches no real merchant, so they see nothing.
  *

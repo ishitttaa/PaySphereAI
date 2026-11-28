@@ -2,7 +2,7 @@ package com.paysphere.product.controller;
 
 import com.paysphere.common.exception.ResourceNotFoundException;
 import com.paysphere.common.response.ApiResponse;
-import com.paysphere.product.entity.Product;
+import com.paysphere.product.dto.ProductResponse;
 import com.paysphere.product.repository.ProductRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,17 +31,17 @@ public class ProductController {
 
     @Operation(summary = "List all active products in the catalogue")
     @GetMapping
-    public ResponseEntity<ApiResponse<List<Product>>> listActiveProducts() {
-        List<Product> products = productRepository.findAll().stream()
-                .filter(p -> Boolean.TRUE.equals(p.getActive()))
-                .toList();
+    public ResponseEntity<ApiResponse<List<ProductResponse>>> listActiveProducts() {
+        List<ProductResponse> products = productRepository.findAllSellable().stream()
+                .map(ProductResponse::from).toList();
         return ResponseEntity.ok(ApiResponse.success(products));
     }
 
     @Operation(summary = "Get a single product by code")
     @GetMapping("/{productCode}")
-    public ResponseEntity<ApiResponse<Product>> getByProductCode(@PathVariable String productCode) {
-        Product product = productRepository.findByProductCodeAndActiveTrue(productCode)
+    public ResponseEntity<ApiResponse<ProductResponse>> getByProductCode(@PathVariable String productCode) {
+        ProductResponse product = productRepository.findSellableByProductCode(productCode)
+                .map(ProductResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + productCode));
         return ResponseEntity.ok(ApiResponse.success(product));
     }

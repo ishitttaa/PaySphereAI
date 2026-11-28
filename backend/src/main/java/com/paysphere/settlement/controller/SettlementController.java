@@ -1,6 +1,7 @@
 package com.paysphere.settlement.controller;
 
 import com.paysphere.common.response.ApiResponse;
+import com.paysphere.settlement.dto.SettlementResponse;
 import com.paysphere.settlement.entity.Settlement;
 import com.paysphere.settlement.service.SettlementService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,18 +40,18 @@ public class SettlementController {
 
     @Operation(summary = "List all settlements, paginated (newest first)")
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<Settlement>>> listSettlements(
+    public ResponseEntity<ApiResponse<Page<SettlementResponse>>> listSettlements(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        Page<Settlement> settlements = settlementService.listSettlements(pageable);
+        Page<SettlementResponse> settlements = settlementService.listSettlements(pageable).map(SettlementResponse::from);
         return ResponseEntity.ok(ApiResponse.success(settlements));
     }
 
     @Operation(summary = "Record a settlement from Razorpay")
     @PostMapping("/record")
-    public ResponseEntity<ApiResponse<Settlement>> recordSettlement(
+    public ResponseEntity<ApiResponse<SettlementResponse>> recordSettlement(
             @Valid @RequestBody RecordSettlementRequest request
     ) {
         Settlement settlement = settlementService.recordSettlement(
@@ -60,6 +61,6 @@ public class SettlementController {
                 request.taxPaise(),
                 request.utr()
         );
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(settlement));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(SettlementResponse.from(settlement)));
     }
 }

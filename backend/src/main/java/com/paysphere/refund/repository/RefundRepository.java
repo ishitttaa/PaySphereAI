@@ -1,6 +1,7 @@
 package com.paysphere.refund.repository;
 
 import com.paysphere.refund.entity.Refund;
+import com.paysphere.refund.entity.RefundStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import java.time.Instant;
@@ -28,6 +29,8 @@ public interface RefundRepository extends JpaRepository<Refund, UUID> {
             + "where r.status = com.paysphere.refund.entity.RefundStatus.PENDING "
             + "and r.createdAt < :cutoff order by r.createdAt")
     List<UUID> findStalePendingIds(@Param("cutoff") Instant cutoff);
+
+    long countByStatusAndCreatedAtBefore(RefundStatus status, Instant cutoff);
 
     /** Total of refunds the gateway has really processed. Summed in the database. */
     @Query("select coalesce(sum(r.amountPaise), 0) from Refund r "

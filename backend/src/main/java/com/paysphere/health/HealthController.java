@@ -37,6 +37,12 @@ public class HealthController {
     @Value("${info.app.version:1.0.0}")
     private String appVersion;
 
+    @Value("${payment.gateway}")
+    private String gateway;
+
+    @Value("${razorpay.mode}")
+    private String razorpayMode;
+
     /**
      * Returns the current application status and version.
      *
@@ -46,7 +52,7 @@ public class HealthController {
      *   "data": {
      *     "status": "UP",
      *     "version": "1.0.0",
-     *     "mode": "test"
+     *     "gatewayMode": "SIMULATOR"
      *   },
      *   "timestamp": "2026-10-11T09:00:00Z"
      * }
@@ -57,10 +63,13 @@ public class HealthController {
     @GetMapping("/health")
     @Operation(summary = "Health check", description = "Returns application status and version")
     public ResponseEntity<ApiResponse<Map<String, String>>> health() {
+        String gatewayMode = "simulator".equals(gateway) ? "SIMULATOR"
+                : "live".equalsIgnoreCase(razorpayMode) ? "LIVE" : "TEST";
         return ResponseEntity.ok(
                 ApiResponse.success(Map.of(
                         "status", "UP",
-                        "version", appVersion
+                        "version", appVersion,
+                        "gatewayMode", gatewayMode
                 ))
         );
     }

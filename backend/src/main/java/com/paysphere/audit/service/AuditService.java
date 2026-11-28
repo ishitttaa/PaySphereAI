@@ -2,6 +2,7 @@ package com.paysphere.audit.service;
 
 import com.paysphere.audit.entity.AuditLog;
 import com.paysphere.audit.repository.AuditLogRepository;
+import com.paysphere.security.ClientIpResolver;
 import com.paysphere.security.CurrentUser;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ import java.util.UUID;
 public class AuditService {
 
     private final AuditLogRepository auditLogRepository;
+    private final ClientIpResolver clientIp;
 
     /**
      * Record a money-related event INSIDE the caller's transaction.
@@ -38,8 +40,7 @@ public class AuditService {
      *
      * The actor is the logged-in user's email when there is one; otherwise actorLabel
      * (for example CHECKOUT or WEBHOOK, for callers who are not logged in).
-     * actor_user_id is deliberately left empty: it is a foreign key, and an audit row must
-     * never be able to block a payment because a user was deleted a minute ago.
+     * Use the user foreign key only for a signed subject that still exists.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(String action, String entityType, UUID entityId,
@@ -50,8 +51,9 @@ public class AuditService {
                 .entityType(entityType)
                 .entityId(entityId)
                 .description(truncate(description, 500))
+                .actorUserId(CurrentUser.id().flatMap(auditLogRepository::lockExistingActor).orElse(null))
                 .actorEmail(truncate(CurrentUser.email().orElse(actorLabel), 255))
-                .ipAddress(request == null ? null : truncate(request.getRemoteAddr(), 45))
+                .ipAddress(request == null ? null : truncate(clientIp.resolve(request), 45))
                 .userAgent(request == null ? null : truncate(request.getHeader("User-Agent"), 500))
                 .build());
     }
@@ -73,7 +75,7 @@ public class AuditService {
                     .userAgent(truncate(userAgent, 500))
                     .build());
         } catch (Exception e) {
-            log.error("Audit log write failed for action={}: {}", action, e.getMessage());
+            log.error("Audit log write failed for action={}", action, e);
         }
     }
 
@@ -90,13 +92,13 @@ public class AuditService {
                     .entityType(entityType)
                     .entityId(entityId)
                     .description(description)
-                    .actorUserId(actorUserId)
+                    .actorUserId(actorUserId == null ? null : auditLogRepository.lockExistingActor(actorUserId).orElse(null))
                     .actorEmail(actorEmail)
                     .build();
             auditLogRepository.save(entry);
         } catch (Exception e) {
             // Audit failures must NEVER break the main flow
-            log.error("Audit log write failed for action={}: {}", action, e.getMessage());
+            log.error("Audit log write failed for action={}", action, e);
         }
     }
 

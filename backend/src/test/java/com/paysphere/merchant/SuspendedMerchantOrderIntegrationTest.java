@@ -16,6 +16,10 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * N9: once a merchant is SUSPENDED, nobody can start a NEW order for its products.
@@ -128,5 +132,39 @@ class SuspendedMerchantOrderIntegrationTest extends BaseIntegrationTest {
 
         setMerchantStatus(merchantId, "ACTIVE");
         assertThat(order(productCode).getResponse().getStatus()).isLessThan(300);
+    }
+
+    @Test
+    void thePublicCatalogueHidesSuspendedAndInactiveProducts() throws Exception {
+        String inactiveProduct = createProduct(otherMerchantId);
+        setMerchantStatus(merchantId, "SUSPENDED");
+        jdbc.update("update products set active = false where product_code = ?", inactiveProduct);
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].productCode", hasItem(otherProductCode)))
+                .andExpect(jsonPath("$.data[*].productCode", not(hasItem(productCode))))
+                .andExpect(jsonPath("$.data[*].productCode", not(hasItem(inactiveProduct))));
+    }
+
+    @Test
+    void productLookupReflectsSuspensionWithoutChangingAnExistingOrder() throws Exception {
+        MvcResult created = order(productCode);
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        var order = objectMapper.readTree(created.getResponse().getContentAsString()).get("data");
+        UUID orderId = UUID.fromString(order.get("id").asText());
+        setMerchantStatus(merchantId, "SUSPENDED");
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/products/{code}", productCode))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/products/{code}", otherProductCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.productCode").value(otherProductCode));
+        assertThat(jdbc.queryForObject("select status from business_orders where id = ?",
+                String.class, orderId)).isEqualTo(order.get("status").asText());
+
+        setMerchantStatus(merchantId, "ACTIVE");
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/products/{code}", productCode))
+                .andExpect(status().isOk());
     }
 }

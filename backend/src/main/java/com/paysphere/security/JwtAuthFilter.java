@@ -1,5 +1,7 @@
 package com.paysphere.security;
 
+import com.paysphere.merchant.MerchantRepository;
+import com.paysphere.merchant.MerchantStatus;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -27,9 +29,11 @@ import java.util.UUID;
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final MerchantRepository merchants;
 
-    public JwtAuthFilter(JwtService jwtService) {
+    public JwtAuthFilter(JwtService jwtService, MerchantRepository merchants) {
         this.jwtService = jwtService;
+        this.merchants = merchants;
     }
 
     @Override
@@ -43,10 +47,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 List<SimpleGrantedAuthority> authorities = roles == null ? List.of()
                         : roles.stream().map(r -> new SimpleGrantedAuthority("ROLE_" + r)).toList();
                 UUID merchantId = parseUuid(claims.get("merchantId", String.class));
-                UsernamePasswordAuthenticationToken authentication = new MerchantAuthenticationToken(
-                        claims.get("email", String.class), authorities, merchantId);
-                authentication.setDetails(claims.getSubject());   // the user id, read by CurrentUser.id()
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                if (merchantId == null || merchants.existsByIdAndStatus(merchantId, MerchantStatus.ACTIVE)) {
+                    UsernamePasswordAuthenticationToken authentication = new MerchantAuthenticationToken(
+                            claims.get("email", String.class), authorities, merchantId);
+                    authentication.setDetails(claims.getSubject());   // the user id, read by CurrentUser.id()
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             } catch (JwtException | IllegalArgumentException e) {
                 log.debug("Rejected bearer token: {}", e.getClass().getSimpleName());
             }

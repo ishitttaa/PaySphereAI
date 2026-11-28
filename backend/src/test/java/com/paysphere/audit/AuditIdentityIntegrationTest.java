@@ -107,4 +107,18 @@ class AuditIdentityIntegrationTest extends BaseIntegrationTest {
                 "select actor_email from audit_logs where action = 'RISK_FLAG_DISMISSED' and entity_id = ?",
                 String.class, flagId)).isEqualTo(ADMIN_EMAIL);
     }
+
+    @Test
+    void auditRecordsTheSignedUserIdOnlyWhenTheUserExists() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        jdbc.update("insert into users (id, email, password_hash, full_name) values (?, ?, ?, ?)",
+                actorId, "verified-auditor@example.com", "unused-fixture-hash", "Verified Auditor");
+        String token = jwtService.createToken(actorId, "verified-auditor@example.com", List.of("PLATFORM_ADMIN"));
+        JsonNode merchant = post("/api/v1/merchants", "{\"name\":\"Audited merchant " + actorId + "\"}",
+                "Authorization", "Bearer " + token);
+        UUID merchantId = UUID.fromString(merchant.path("id").asText());
+
+        assertThat(jdbc.queryForObject("select actor_user_id from audit_logs where action = 'MERCHANT_CREATED' "
+                + "and entity_id = ?", UUID.class, merchantId)).isEqualTo(actorId);
+    }
 }

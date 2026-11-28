@@ -1,11 +1,11 @@
 package com.paysphere.refund.service;
 
+import com.paysphere.reconciliation.ReconciliationProperties;
 import com.paysphere.refund.repository.RefundRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -18,15 +18,13 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class RefundReconciler {
 
-    /** A refund younger than this may still be completing normally, so it is left alone. */
-    public static final Duration STALE_AFTER = Duration.ofMinutes(30);
-
     private final RefundRepository refundRepository;
     private final RefundService refundService;
+    private final ReconciliationProperties properties;
 
     /** Not transactional on purpose: every refund is settled in its own transaction. */
     public Map<String, Integer> reconcilePendingRefunds(Instant now) {
-        List<UUID> ids = refundRepository.findStalePendingIds(now.minus(STALE_AFTER));
+        List<UUID> ids = refundRepository.findStalePendingIds(now.minus(properties.stalePendingRefundAfter()));
         Map<String, Integer> outcomes = new TreeMap<>();
         for (UUID id : ids) {
             try {

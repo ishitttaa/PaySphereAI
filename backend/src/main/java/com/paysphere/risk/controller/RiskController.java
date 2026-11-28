@@ -1,7 +1,7 @@
 package com.paysphere.risk.controller;
 
 import com.paysphere.common.response.ApiResponse;
-import com.paysphere.risk.entity.RiskFlag;
+import com.paysphere.risk.dto.RiskFlagResponse;
 import com.paysphere.risk.service.RiskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,22 +31,23 @@ public class RiskController {
 
     @Operation(summary = "List open risk flags requiring review (paginated, newest first)")
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<RiskFlag>>> getOpenFlags(
+    public ResponseEntity<ApiResponse<Page<RiskFlagResponse>>> getOpenFlags(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        Page<RiskFlag> flags = riskService.getOpenFlags(pageable);
+        Page<RiskFlagResponse> flags = riskService.getOpenFlags(pageable).map(RiskFlagResponse::from);
         return ResponseEntity.ok(ApiResponse.success(flags));
     }
 
     @Operation(summary = "Get risk flags for a specific entity (Payment or BusinessOrder)")
     @GetMapping("/entity/{entityType}/{entityId}")
-    public ResponseEntity<ApiResponse<List<RiskFlag>>> getFlagsForEntity(
+    public ResponseEntity<ApiResponse<List<RiskFlagResponse>>> getFlagsForEntity(
             @PathVariable String entityType,
             @PathVariable UUID entityId
     ) {
-        List<RiskFlag> flags = riskService.getFlagsForEntity(entityType, entityId);
+        List<RiskFlagResponse> flags = riskService.getFlagsForEntity(entityType, entityId).stream()
+                .map(RiskFlagResponse::from).toList();
         return ResponseEntity.ok(ApiResponse.success(flags));
     }
  // reviewerUserId is ignored: a caller must not be able to name someone else as the reviewer.

@@ -51,14 +51,14 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleResourceNotFoundException(ResourceNotFoundException ex) {
-        log.warn("Resource not found: {}", ex.getMessage());
+        log.warn("Resource not found");
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiResponse.failure(ex.getMessage()));
     }
     
     @ExceptionHandler(InvalidRequestException.class)
     public ResponseEntity<ApiResponse<Void>> handleInvalidRequest(InvalidRequestException ex) {
-        log.warn("Invalid request [{}]: {}", ex.getErrorCode(), ex.getMessage());
+        log.warn("Invalid request [{}]", ex.getErrorCode());
         return ResponseEntity.badRequest().body(ApiResponse.failure(ex.getMessage()));
     }
     /**
@@ -66,7 +66,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException ex) {
-        log.warn("Business rule violation [{}]: {}", ex.getErrorCode(), ex.getMessage());
+        log.warn("Business rule violation [{}]", ex.getErrorCode());
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiResponse.failure(ex.getMessage()));
     }
@@ -93,8 +93,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex) {
-        // Log full detail for debugging — but only server-side
-        log.error("Unhandled exception: {}", ex.getMessage(), ex);
+        log.error("Unhandled exception", ex);
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.failure("An unexpected error occurred. " +

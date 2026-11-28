@@ -116,7 +116,7 @@ public class WebhookService {
             event.setErrorMessage(null);
             webhookEventRepository.save(event);
         } catch (Exception e) {
-            log.error("Webhook processing failed: eventId={}, error={}", eventId, e.getMessage(), e);
+            log.error("Webhook processing failed: eventId={}", eventId, e);
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             event.setStatus(WebhookStatus.FAILED);
             event.setErrorMessage(msg.length() > 500 ? msg.substring(0, 500) : msg);

@@ -31,7 +31,6 @@ import java.util.ArrayList;
  *   RAZORPAY_RECEIVABLE  — funds Razorpay owes us
  *   MERCHANT_BANK        — our actual bank account
  *   REVENUE              — payment income
- *   REFUNDS_PAYABLE      — refunds owed to customers
  *   RAZORPAY_FEES        — gateway fees paid
  *
  * Journal entries for payment captured:

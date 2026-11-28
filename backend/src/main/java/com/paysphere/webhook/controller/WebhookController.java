@@ -70,7 +70,7 @@ public class WebhookController {
                     .body(ApiResponse.failure("Invalid webhook signature"));
         }catch (Exception e) {
             // Processing failed. Return 500 so Razorpay retries delivery.
-            log.error("Webhook processing error: {}", e.getMessage(), e);
+            log.error("Webhook processing error", e);
             return ResponseEntity.status(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(ApiResponse.failure("Processing failed, please retry"));
         }

@@ -3,11 +3,16 @@ package com.paysphere.security;
 import com.paysphere.BaseIntegrationTest;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -20,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -28,11 +34,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Do not "fix" a failure by loosening the test; find out why the route changed.
  */
 @AutoConfigureMockMvc
-@TestPropertySource(properties = {"SECURITY_MODE=strict", "APP_ENV=development", "payment.gateway=simulator"})
+@AutoConfigureObservability
+@ExtendWith(OutputCaptureExtension.class)
+@TestPropertySource(properties = {"SECURITY_MODE=strict", "APP_ENV=development", "payment.gateway=simulator",
+        "PUBLIC_ORDER_REQUESTS_PER_MINUTE=20", "PUBLIC_VERIFY_REQUESTS_PER_MINUTE=20",
+        "PUBLIC_SIMULATOR_REQUESTS_PER_MINUTE=20"})
 class HttpSecurityIntegrationTest extends BaseIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtService jwtService;
+    @Autowired private JdbcTemplate jdbc;
 
     @Value("${JWT_SECRET}")
     private String jwtSecret;
@@ -45,8 +56,12 @@ class HttpSecurityIntegrationTest extends BaseIntegrationTest {
     private static final List<String> PUBLIC = List.of(
             "GET /api/v1/health",
             "GET /api/v1/products",
+            "GET /api/v1/products/PAYSPHERE-BASIC",
             "POST /api/v1/orders",
             "POST /api/v1/payments/verify",
+            "POST /api/v1/simulator/pay",
+            "POST /api/v1/simulator/webhook",
+            "POST /api/v1/simulator/refund-mode",
             "POST /api/v1/auth/login",
             "POST /api/v1/webhooks/razorpay");
 
@@ -56,13 +71,36 @@ class HttpSecurityIntegrationTest extends BaseIntegrationTest {
             "GET /api/v1/ledger/accounts",
             "GET /api/v1/settlements",
             "GET /api/v1/risk-flags",
-            "GET /api/v1/dashboard/summary");
+            "GET /api/v1/merchants",
+            "GET /actuator/metrics",
+            "GET /actuator/metrics/paysphere.ledger.imbalanced",
+            "GET /actuator/prometheus");
+
+    private static final List<String> MERCHANT_READS = List.of(
+            "GET /api/v1/orders",
+            "GET /api/v1/orders/" + ID,
+            "GET /api/v1/orders/ref/test-reference",
+            "GET /api/v1/payments",
+            "GET /api/v1/payments/" + ID,
+            "GET /api/v1/payments/order/" + ID,
+            "GET /api/v1/refunds/" + ID,
+            "GET /api/v1/refunds/payment/" + ID,
+            "GET /api/v1/refunds/order/" + ID,
+            "GET /api/v1/ledger/transactions",
+            "GET /api/v1/dashboard/stats");
+
+    private static final List<String> MERCHANT_ADMIN_ONLY = List.of(
+            "GET /api/v1/merchant-api-keys",
+            "POST /api/v1/merchant-api-keys",
+            "POST /api/v1/merchant-api-keys/" + ID + "/revoke");
 
     private static final List<String> ADMIN = List.of(
             "POST /api/v1/refunds",
             "POST /api/v1/settlements/record",
             "POST /api/v1/risk-flags/" + ID + "/dismiss",
             "POST /api/v1/reconciliation/run",
+            "POST /api/v1/merchants",
+            "POST /api/v1/merchants/" + ID + "/admins",
             "POST /api/v1/merchants/" + ID + "/suspend",
             "POST /api/v1/merchants/" + ID + "/reactivate",
             "GET /api/v1/audit-logs",
@@ -232,5 +270,90 @@ class HttpSecurityIntegrationTest extends BaseIntegrationTest {
             .isEqualTo(Outcome.REACHED_APP);
     assertThat(call("GET /api/v1/refunds/" + ID, merchant))
             .isEqualTo(Outcome.REACHED_APP);
+    }
+
+    @Test
+    void merchantOperatorCanReachMerchantReadsOnly() throws Exception {
+        UUID merchantId = UUID.randomUUID();
+        jdbc.update("insert into merchants (id, name) values (?, ?)", merchantId, "Route tests " + merchantId);
+        String token = jwtService.createToken(UUID.randomUUID(), "read-only@example.com",
+                List.of("MERCHANT_OPERATOR"), merchantId);
+
+        expectAll(MERCHANT_READS, token, Outcome.REACHED_APP);
+        expectAll(ADMIN, token, Outcome.FORBIDDEN);
+        expectAll(MERCHANT_ADMIN_ONLY, token, Outcome.FORBIDDEN);
+        expectAll(List.of("GET /api/v1/ledger/accounts", "GET /api/v1/settlements",
+                "GET /api/v1/risk-flags", "GET /api/v1/merchants"), token, Outcome.FORBIDDEN);
+    }
+
+    @Test
+    void apiKeyManagementRequiresMerchantAdminAuthentication() throws Exception {
+        expectAll(MERCHANT_ADMIN_ONLY, null, Outcome.UNAUTHENTICATED);
+        expectAll(MERCHANT_ADMIN_ONLY, admin(), Outcome.FORBIDDEN);
+        UUID merchantId = UUID.randomUUID();
+        jdbc.update("insert into merchants (id, name) values (?, ?)", merchantId, "Key route tests " + merchantId);
+        String merchant = jwtService.createToken(UUID.randomUUID(), "key-manager@example.com",
+                List.of("MERCHANT_ADMIN"), merchantId);
+        expectAll(MERCHANT_ADMIN_ONLY, merchant, Outcome.REACHED_APP);
+    }
+
+    @Test
+    void apiResponsesHaveProtectiveHeadersEvenWhenAuthenticationFails() throws Exception {
+        mockMvc.perform(get("/api/v1/orders").secure(true))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().exists("Content-Security-Policy"))
+                .andExpect(header().doesNotExist("Strict-Transport-Security"));
+    }
+
+    @Test
+    void checkoutAndSimulatorRateLimitsUseTheConnectionAddressByDefault() throws Exception {
+        for (String path : List.of("/api/v1/orders", "/api/v1/payments/verify", "/api/v1/simulator/pay")) {
+            int allowed = 20;
+            for (int i = 0; i < allowed; i++) {
+                mockMvc.perform(post(path).with(req -> {
+                            req.setRemoteAddr("198.51.100.40");
+                            return req;
+                        }).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                        .andExpect(status().isBadRequest());
+            }
+            mockMvc.perform(post(path).with(req -> {
+                        req.setRemoteAddr("198.51.100.40");
+                        return req;
+                    }).header("X-Forwarded-For", "198.51.100.99"))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(header().exists("Retry-After"));
+        }
+    }
+
+    @Test
+    void passwordsStayOutOfApplicationLogsAndResponsesCarryCorrelationIds(CapturedOutput output) throws Exception {
+        String password = "fixture-password-" + UUID.randomUUID();
+        var login = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"unknown@example.com\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse();
+        String loginRequestId = login.getHeader("X-Request-Id");
+        assertThat(UUID.fromString(loginRequestId)).isNotNull();
+        assertThat(output.getAll()).doesNotContain(password);
+
+        var missing = mockMvc.perform(get("/api/v1/products/no-such-product"))
+                .andExpect(status().isNotFound()).andReturn().getResponse();
+        String missingRequestId = missing.getHeader("X-Request-Id");
+        assertThat(missingRequestId).isNotEqualTo(loginRequestId);
+        assertThat(output.getAll()).contains("\"requestId\":\"" + missingRequestId + "\"");
+    }
+
+    @Test
+    void actuatorPublishesTheFourOperationalMetricsForPlatformStaff() throws Exception {
+        var scrape = mockMvc.perform(get("/actuator/prometheus").header("Authorization", "Bearer " + operator()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(scrape.getContentAsString()).contains(
+                "paysphere_webhooks_failed", "paysphere_refunds_stale_pending",
+                "paysphere_reconciliation_findings_total", "paysphere_ledger_imbalanced");
+        mockMvc.perform(get("/actuator/env").header("Authorization", "Bearer " + admin()))
+                .andExpect(status().isForbidden());
     }
 }

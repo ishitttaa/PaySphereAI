@@ -216,4 +216,29 @@ class MerchantSuspendEndpointIntegrationTest extends BaseIntegrationTest {
         assertThat(loginStatus(email)).isEqualTo(200);
         assertThat(orderStatus(productCode)).isLessThan(300);
     }
+
+    @Test
+    void suspensionBlocksPreviouslyIssuedMerchantJwtOnTheNextRequest() throws Exception {
+        UUID merchantId = createMerchant();
+        UUID otherMerchant = createMerchant();
+        String merchant = jwtService.createToken(UUID.randomUUID(), "suspended@example.com",
+                List.of("MERCHANT_OPERATOR"), merchantId);
+        String other = jwtService.createToken(UUID.randomUUID(), "other@example.com",
+                List.of("MERCHANT_ADMIN"), otherMerchant);
+        String platform = platformAdminToken();
+
+        assertThat(readOrders(merchant)).isEqualTo(200);
+        assertThat(suspend(merchantId, platform).getResponse().getStatus()).isEqualTo(200);
+        assertThat(readOrders(merchant)).isEqualTo(401);
+        assertThat(readOrders(other)).isEqualTo(200);
+        assertThat(readOrders(platform)).isEqualTo(200);
+        assertThat(reactivate(merchantId, platform).getResponse().getStatus()).isEqualTo(200);
+        assertThat(readOrders(merchant)).isEqualTo(200);
+    }
+
+    private int readOrders(String token) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/orders")
+                        .header("Authorization", "Bearer " + token))
+                .andReturn().getResponse().getStatus();
+    }
 }

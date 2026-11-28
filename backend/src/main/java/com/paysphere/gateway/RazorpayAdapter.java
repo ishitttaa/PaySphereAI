@@ -14,7 +14,10 @@ import java.util.List;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Map;
 
 /**
@@ -46,9 +49,7 @@ public class RazorpayAdapter implements PaymentGateway {
      * Razorpay order = permission for customer to pay a specific amount.
      * Our local business_order is the source of truth for the amount.
      *
-     * Idempotency: Razorpay supports X-Idempotency-Key header.
-     * If this call fails and is retried with the same key, Razorpay
-     * returns the existing order instead of creating a duplicate.
+     * The business order reference is sent as the gateway receipt.
      */
     @Override
     public Map<String, Object> createOrder(long amountPaise, String currency,
@@ -69,7 +70,7 @@ public class RazorpayAdapter implements PaymentGateway {
                     requestBody.toString(),
                     config.getKeyId(),
                     config.getKeySecret(),
-                    idempotencyKey
+                    null
             );
 
             JSONObject jsonResponse = new JSONObject(responseBody);
@@ -85,9 +86,10 @@ public class RazorpayAdapter implements PaymentGateway {
 
             return result;
 
+        } catch (GatewayException e) {
+            throw e;
         } catch (Exception e) {
-            log.error("Failed to create Razorpay order for receipt={}: {}", receipt, e.getMessage());
-            throw new RuntimeException("Failed to create payment order: " + e.getMessage(), e);
+            throw unknownFailure("Could not create a gateway order", e);
         }
     }
 
@@ -121,7 +123,7 @@ public class RazorpayAdapter implements PaymentGateway {
             }
             return valid;
         } catch (Exception e) {
-            log.error("Signature verification error for orderId={}: {}", razorpayOrderId, e.getMessage());
+            log.error("Payment signature verification error", e);
             return false;
         }
     }
@@ -145,7 +147,7 @@ public class RazorpayAdapter implements PaymentGateway {
                     signature.getBytes(StandardCharsets.UTF_8)
             );
         } catch (Exception e) {
-            log.error("Webhook signature verification error: {}", e.getMessage());
+            log.error("Webhook signature verification error", e);
             return false;
         }
     }
@@ -173,9 +175,10 @@ public class RazorpayAdapter implements PaymentGateway {
             result.put("method", json.optString("method", ""));
             result.put("captured", json.optBoolean("captured", false));
             return result;
+        } catch (GatewayException e) {
+            throw e;
         } catch (Exception e) {
-            log.error("Failed to fetch Razorpay payment {}: {}", razorpayPaymentId, e.getMessage());
-            throw new RuntimeException("Failed to fetch payment details: " + e.getMessage(), e);
+            throw unknownFailure("Could not fetch gateway payment details", e);
         }
     }
     @Override
@@ -256,7 +259,7 @@ public class RazorpayAdapter implements PaymentGateway {
                     requestBody.toString(),
                     config.getKeyId(),
                     config.getKeySecret(),
-                    idempotencyKey
+                    refundKey(idempotencyKey)
             );
             JSONObject json = new JSONObject(responseBody);
             Map<String, Object> result = new HashMap<>();
@@ -267,16 +270,35 @@ public class RazorpayAdapter implements PaymentGateway {
             log.info("Refund created: refundId={}, status={}", result.get("id"), result.get("status"));
             return result;
         } catch (GatewayException e) {
-            log.error("Gateway answered the refund for payment {} with: {}", razorpayPaymentId, e.getMessage());
+            log.error("Gateway refund request returned HTTP {}", e.getHttpStatus());
             throw e;
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            log.error("Failed to create refund for payment {}: {}", razorpayPaymentId, e.getMessage());
+            log.error("Gateway refund request failed", e);
             // Timeout, network error or unreadable reply: we do NOT know whether the refund happened.
             throw new GatewayException(GatewayException.Outcome.UNKNOWN, null,
                     "Failed to create refund: " + e.getMessage(), e);
+        }
+    }
+
+    private static GatewayException unknownFailure(String message, Exception cause) {
+        if (cause instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
+        return new GatewayException(GatewayException.Outcome.UNKNOWN, null, message, cause);
+    }
+
+    private static String refundKey(String clientKey) {
+        try {
+            // PaySphere also accepts 8- and 9-character keys. Use one stable vendor
+            // representation for all keys so the two lengths cannot share a namespace.
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(clientKey.getBytes(StandardCharsets.US_ASCII));
+            return "ps_" + HexFormat.of().formatHex(digest, 0, 16);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
         }
     }
 

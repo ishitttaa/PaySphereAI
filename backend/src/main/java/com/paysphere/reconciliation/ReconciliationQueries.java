@@ -19,7 +19,18 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReconciliationQueries {
 
+    private static final String UNBALANCED_TRANSACTIONS = """
+            SELECT ledger_transaction_id AS id FROM ledger_entries
+            GROUP BY ledger_transaction_id
+            HAVING SUM(CASE WHEN entry_type = 'DEBIT' THEN amount_paise ELSE 0 END)
+                <> SUM(CASE WHEN entry_type = 'CREDIT' THEN amount_paise ELSE 0 END)
+            """;
+
     private final JdbcTemplate jdbc;
+
+    public long countUnbalancedTransactions() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM (" + UNBALANCED_TRANSACTIONS + ") unbalanced", Long.class);
+    }
 
     public List<ReconciliationFinding> findAllProblems(Instant stalePendingRefundsCreatedBefore) {
         List<ReconciliationFinding> out = new ArrayList<>();
@@ -72,12 +83,7 @@ public class ReconciliationQueries {
                         "Refund failed after it was posted, but the ledger was never reversed")));
 
         // 5. Every ledger transaction must balance: debits equal credits.
-        out.addAll(jdbc.query("""
-                SELECT ledger_transaction_id AS id FROM ledger_entries
-                GROUP BY ledger_transaction_id
-                HAVING SUM(CASE WHEN entry_type = 'DEBIT'  THEN amount_paise ELSE 0 END)
-                    <> SUM(CASE WHEN entry_type = 'CREDIT' THEN amount_paise ELSE 0 END)
-                """,
+        out.addAll(jdbc.query(UNBALANCED_TRANSACTIONS,
                 (rs, i) -> new ReconciliationFinding("RECON_UNBALANCED_LEDGER_TRANSACTION",
                         "LedgerTransaction", rs.getObject("id", UUID.class), RiskSeverity.CRITICAL,
                         "Ledger transaction debits do not equal credits")));
