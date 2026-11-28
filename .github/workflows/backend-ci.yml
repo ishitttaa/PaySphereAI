@@ -6,11 +6,19 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      - '.gitleaks.toml'
+      - 'frontend/**'
+      - 'docs/**'
+      - 'infrastructure/**'
   pull_request:
     branches: [main]
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      - '.gitleaks.toml'
+      - 'frontend/**'
+      - 'docs/**'
+      - 'infrastructure/**'
 
 # The workflow only needs to read the repository.
 permissions:
@@ -20,22 +28,6 @@ jobs:
   build-and-test:
     name: Build, Test & Package
     runs-on: ubuntu-latest
-
-    # Services run as Docker containers alongside the job
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: paysphere_test
-          POSTGRES_USER: paysphere_test
-          POSTGRES_PASSWORD: paysphere_test_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - name: Checkout repository
@@ -52,16 +44,6 @@ jobs:
       # (Docker is available on ubuntu-latest runners).
       - name: Build and run tests
         working-directory: backend
-        env:
-          RAZORPAY_KEY_ID: rzp_test_placeholder_for_ci
-          RAZORPAY_KEY_SECRET: test_secret_placeholder
-          RAZORPAY_WEBHOOK_SECRET: test_webhook_placeholder
-          RAZORPAY_MODE: test
-          JWT_SECRET: ci_jwt_secret_that_is_at_least_64_characters_long_for_testing_1234
-          # These are overridden by Testcontainers @DynamicPropertySource
-          DATABASE_URL: jdbc:postgresql://localhost:5432/paysphere_test
-          DB_USER: paysphere_test
-          DB_PASSWORD: paysphere_test_password
         run: mvn -B verify --no-transfer-progress
 
       - name: Upload test reports
@@ -80,9 +62,48 @@ jobs:
           # -I skips compiled .class files, which legitimately contain the bare text
           # "rzp_live_" from our own safety guard in RazorpayConfig.
           # -l prints only file names, so a real key is never echoed into the CI log.
-          # Real secret scanning should use a dedicated tool (gitleaks, trufflehog).
+          # The dedicated Gitleaks job also scans the tracked source tree.
           if grep -rIlE "rzp_live_[A-Za-z0-9]{10,}" target/ src/ 2>/dev/null; then
             echo "::error::Possible live Razorpay key found (see file names above)"
             exit 1
           fi
           echo "No live credentials detected."
+
+      - name: Generate resolved Maven dependency SBOM
+        working-directory: backend
+        run: mvn -B -ntp org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom
+
+      - name: Scan Maven dependency SBOM
+        run: |
+          scanner_status=0
+          docker run --rm -v "$PWD/backend/target:/inputs:ro" ghcr.io/google/osv-scanner:v2.7.1 \
+            scan source -L /inputs/bom.json --format json > backend/target/osv-report.json || scanner_status=$?
+          python -m json.tool backend/target/osv-report.json > /dev/null
+          if [ "$scanner_status" -gt 1 ]; then
+            exit "$scanner_status"
+          fi
+          if [ "$scanner_status" -eq 1 ]; then
+            echo "::warning::Maven advisory findings require review. Download maven-dependency-report."
+          fi
+
+      - name: Upload Maven dependency report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-dependency-report
+          path: |
+            backend/target/bom.json
+            backend/target/osv-report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan tracked source for secrets
+        run: |
+          scan_dir="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$scan_dir"
+          docker run --rm -v "$scan_dir:/scan:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            dir /scan --config /scan/.gitleaks.toml --redact=100
