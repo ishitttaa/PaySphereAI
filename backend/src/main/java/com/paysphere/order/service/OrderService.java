@@ -64,8 +64,7 @@ public class OrderService {
 
         // Step 1: Look up product price — NEVER trust client amount
         Product product = productRepository
-                .findByProductCodeAndActiveTrue(request.productCode())
-                .orElseThrow(() -> new ResourceNotFoundException(
+                    .findSellableByProductCode(request.productCode())                .orElseThrow(() -> new ResourceNotFoundException(
                         "Product not found or unavailable: " + request.productCode()));
 
         // Step 2: Generate unique order reference
