@@ -11,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
 import java.util.UUID;
 
@@ -42,7 +41,15 @@ public class MerchantController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(merchantService.createMerchantAdmin(merchantId, request)));
     }
+    @PostMapping("/{merchantId}/suspend")
+    public ResponseEntity<ApiResponse<MerchantResponse>> suspend(@PathVariable UUID merchantId) {
+        return ResponseEntity.ok(ApiResponse.success(merchantService.suspendMerchant(merchantId)));
+    }
 
+    @PostMapping("/{merchantId}/reactivate")
+    public ResponseEntity<ApiResponse<MerchantResponse>> reactivate(@PathVariable UUID merchantId) {
+        return ResponseEntity.ok(ApiResponse.success(merchantService.reactivateMerchant(merchantId)));
+    }
     @GetMapping
     public ResponseEntity<ApiResponse<List<MerchantResponse>>> list() {
         return ResponseEntity.ok(ApiResponse.success(merchantService.listMerchants()));
