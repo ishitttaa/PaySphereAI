@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-
+import com.paysphere.merchant.MerchantRepository; 
+import com.paysphere.merchant.MerchantStatus;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,10 +28,10 @@ class AuthServiceTest {
             new JwtService("test-secret-test-secret-test-secret-1234", 900);
     private AuthService authService;
     private final UUID userId = UUID.randomUUID();
-
+    private final MerchantRepository merchantRepository = mock(MerchantRepository.class);
     @BeforeEach
     void setUp() {
-        authService = new AuthService(userRepository, encoder, jwtService);
+        authService = new AuthService(userRepository, merchantRepository, encoder, jwtService);
     }
 
     private User user(UserStatus status) {
@@ -67,6 +68,32 @@ class AuthServiceTest {
     @Test
     void suspendedUserIsRejectedEvenWithCorrectPassword() {
         when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(user(UserStatus.SUSPENDED)));
+        assertThatThrownBy(() -> authService.login("admin@example.com", "CorrectHorse-123"))
+                .isInstanceOf(BadCredentialsException.class);
+    }
+        @Test
+    void aUserOfAnActiveMerchantGetsAToken() {
+        UUID merchantId = UUID.randomUUID();
+        User merchantUser = User.builder().id(userId).email("admin@example.com")
+                .passwordHash(encoder.encode("CorrectHorse-123")).fullName("Admin")
+                .status(UserStatus.ACTIVE).merchantId(merchantId).build();
+        when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(merchantUser));
+        when(userRepository.findRoleNames(userId)).thenReturn(List.of("MERCHANT_ADMIN"));
+        when(merchantRepository.existsByIdAndStatus(merchantId, MerchantStatus.ACTIVE)).thenReturn(true);
+
+        assertThat(authService.login("admin@example.com", "CorrectHorse-123").roles())
+                .containsExactly("MERCHANT_ADMIN");
+    }
+
+    @Test
+    void aUserOfASuspendedMerchantIsRejectedEvenWithCorrectPassword() {
+        UUID merchantId = UUID.randomUUID();
+        User merchantUser = User.builder().id(userId).email("admin@example.com")
+                .passwordHash(encoder.encode("CorrectHorse-123")).fullName("Admin")
+                .status(UserStatus.ACTIVE).merchantId(merchantId).build();
+        when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(merchantUser));
+        when(merchantRepository.existsByIdAndStatus(merchantId, MerchantStatus.ACTIVE)).thenReturn(false);
+
         assertThatThrownBy(() -> authService.login("admin@example.com", "CorrectHorse-123"))
                 .isInstanceOf(BadCredentialsException.class);
     }
