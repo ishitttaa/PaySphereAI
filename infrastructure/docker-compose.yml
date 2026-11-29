@@ -1,4 +1,4 @@
-services:
+﻿services:
   postgres:
     image: postgres:16-alpine
     container_name: paysphere-postgres
@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: paysphere
       POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme_local_only}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:15432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
